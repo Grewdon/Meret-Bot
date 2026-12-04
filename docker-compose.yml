@@ -1,0 +1,22 @@
+services:
+  meret:
+    build: .
+    image: meret-bot
+    container_name: meret
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Seconds between checks. 300 is gentle on the free X/Instagram bridges.
+      INTERVAL: "300"
+      STATE: /data/state.json
+    volumes:
+      # Keeps state.json across restarts and rebuilds.
+      - meret-state:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  meret-state:
