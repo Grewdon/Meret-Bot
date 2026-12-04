@@ -11,6 +11,7 @@
  * open over plain HTTP, which is why the GitHub Actions copy can only poll.
  */
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT, log, truncate, warn } from "./util.js";
@@ -57,6 +58,8 @@ let socket = null;
 let child = null;
 let checkTimer = null;
 let checkRunning = false;
+let lastCheck = null;
+let healthServer = null;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -244,9 +247,40 @@ function runCheck() {
     checkRunning = false;
     child = null;
     const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    lastCheck = { finishedAt: new Date().toISOString(), code, seconds };
     if (code === 0) log(`check finished in ${seconds}s`);
     else warn(`check exited with code ${code} after ${seconds}s; the next one will retry`);
   });
+}
+
+/**
+ * Hosts that build from git (Homedroid, and most PaaS-style panels) hand an app a PORT
+ * and judge it unhealthy if nothing answers there, restarting it in a loop. This bot
+ * listens to nothing, so when PORT is set it answers a plain health check instead.
+ */
+function startHealthServer(port) {
+  healthServer = createServer((request, response) => {
+    if (request.url !== "/" && request.url !== "/health") {
+      response.writeHead(404, { "content-type": "text/plain" });
+      response.end("not found\n");
+      return;
+    }
+    const body = JSON.stringify({
+      ok: true,
+      connected: sessionId !== null,
+      presence: presenceFromEnv().status,
+      checkRunning,
+      lastCheck,
+      uptimeSeconds: Math.round(process.uptime()),
+    });
+    response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+    response.end(`${body}\n`);
+  });
+  healthServer.on("error", (error) => {
+    warn(`health endpoint could not listen on ${port}: ${error.message}; carrying on without it`);
+  });
+  // Every interface, so the host's checker reaches it from outside the app's loopback.
+  healthServer.listen(port, "0.0.0.0", () => log(`health endpoint on :${port}`));
 }
 
 async function main() {
@@ -259,6 +293,10 @@ async function main() {
   const presence = presenceFromEnv();
   const gatewayUrl = (process.env.DISCORD_GATEWAY_URL ?? "").trim() || (await discoverGateway());
   log(`gateway: ${gatewayUrl}`);
+
+  // Only when the host asks for it: locally the bot opens no ports at all.
+  const port = Number.parseInt(process.env.PORT ?? "", 10);
+  if (Number.isInteger(port) && port > 0) startHealthServer(port);
 
   let backoff = 2000;
   let attempt = 0;
@@ -299,6 +337,7 @@ function shutdown(signal) {
   stopping = true;
   log(`${signal} received; disconnecting`);
   clearInterval(checkTimer);
+  healthServer?.close();
   if (child) child.kill("SIGTERM");
   try {
     socket?.close(1000, "shutting down");
