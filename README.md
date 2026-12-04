@@ -91,6 +91,54 @@ public bridges. Both work today but they are volunteers' services: if one starts
 answering an error, the run logs will say so and the other sources keep working.
 If you'd rather not depend on them, point the `url` at any feed you control.
 
+### Archipelago rooms
+
+`config.json` can also follow [Archipelago](https://archipelago.gg) multiworld rooms —
+the room-tracking half of
+[ArchipelagoSphereTracker](https://github.com/Etsuna/ArchipelagoSphereTracker), ported
+into this bot's config → state → Discord pipeline. Add a top-level `archipelago` array:
+
+```json
+{
+  "brand": "Your Name",
+  "archipelago": [
+    {
+      "id": "grewdon-room",
+      "url": "https://archipelago.gg/room/4e2557e0c8e2476f",
+      "name": "Grewdon's multiworld",
+      "mention": ["<@&ROLE_ID>"],
+      "channel": "938543159405850636",
+      "events": ["items", "goals", "hints", "port"]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique short name, used in logs and `--source`. |
+| `url` | The room page, exactly `https://host/room/<id>` — no query string or credentials. |
+| `name` | Label in the embed's header. Defaults to `id`. |
+| `mention` | Optional ping, same syntax as a source `mention`. |
+| `channel` | Optional channel id; defaults to `DISCORD_CHANNEL_ID`. |
+| `events` | Which updates to post: `items`, `goals`, `hints`, `port`. All by default. |
+
+What lands in Discord: items received since the last check (with the item, the
+receiver, the location and who found it), players reaching their goal, new hints,
+and a message when the room's port changes. One message per room per check, with one
+embed per kind of news, so a busy room pings once.
+
+The first check of a new room only records where the room stands; it never replays
+the room's history. Like the feeds, this needs no game connection: it reads the public
+WebHost APIs (`/api/room_status`, `/api/tracker`, `/api/static_tracker`), so an item
+appears on the next check after the WebHost has written it. The WebHost caches tracker
+data for a minute, which makes a five-minute `INTERVAL` sensible.
+
+This is the tracking half of AST's Archipelago mode. Its preparation, YAML validation
+and multiworld generation need a .NET 8 install plus a local Archipelago/Python
+environment, and hosting the generated seed stays manual there too — that does not fit
+this dependency-free bot, so it is not part of it.
+
 ### Twitch live alerts
 
 Twitch has no RSS, so the bot uses the official Twitch API:
@@ -185,6 +233,7 @@ plain loop and cron setups, see [docs/self-hosting.md](docs/self-hosting.md).
 - `src/xml.js` — a tiny XML reader for feeds, so there are no npm dependencies.
 - `src/twitch.js` — Twitch Helix live-status checks.
 - `src/discord.js` — builds the embeds, posts and edits them (with rate-limit retries).
+- `src/archipelago.js` — reads Archipelago room/tracker data and diffs it between runs.
 - `state.json` — ids already announced plus the live message being tracked, committed
   back by the workflow.
 
