@@ -44,10 +44,11 @@ anything, run the workflow with the **dry_run** input checked and read the log.
   "brand": "Your Name",
   "maxPerRun": 5,
   "sources": [
-    { "id": "youtube", "kind": "youtube", "name": "YouTube", "handle": "@yourchannel" },
     { "id": "twitch", "kind": "twitch", "name": "Twitch", "handle": "yourtwitchlogin" },
-    { "id": "bluesky", "kind": "social", "name": "Bluesky", "url": "https://bsky.app/profile/you.bsky.social/rss" },
-    { "id": "mastodon", "kind": "social", "name": "Mastodon", "url": "https://mastodon.social/@you.rss" }
+    { "id": "youtube", "kind": "youtube", "name": "YouTube", "handle": "@yourchannel" },
+    { "id": "x", "kind": "social", "name": "X", "url": "https://fxtwitter.com/yourxhandle/feed.xml" },
+    { "id": "instagram", "kind": "social", "name": "Instagram", "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=yourinstagram&format=Atom" },
+    { "id": "bluesky", "kind": "social", "name": "Bluesky", "url": "https://bsky.app/profile/you.bsky.social/rss" }
   ]
 }
 ```
@@ -71,17 +72,17 @@ default per-source cap.
 
 | Platform | What to use |
 | --- | --- |
-| YouTube | `"kind": "youtube", "handle": "@yourchannel"`. No API key needed. |
 | Twitch (live alerts) | `"kind": "twitch", "handle": "yourlogin"` plus the Twitch credentials below. |
+| YouTube | `"kind": "youtube", "handle": "@yourchannel"`. No API key needed. |
+| X (Twitter) | `https://fxtwitter.com/<handle>/feed.xml` |
+| Instagram | `https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=<user>&format=Atom` |
 | Bluesky | `https://bsky.app/profile/<handle>/rss` |
-| Mastodon | `https://<instance>/@<user>.rss` |
-| Reddit | `https://www.reddit.com/user/<user>/.rss` |
-| Medium | `https://medium.com/feed/@<user>` |
-| Tumblr | `https://<blog>.tumblr.com/rss` |
-| Substack / blog / podcast | The site's `/feed`, `/rss` or `/atom.xml` URL |
-| Instagram, TikTok, X | No official RSS. Use a feed from a service such as RSSHub, or a tool that publishes one. |
+| Anything else | Any RSS/Atom URL you already have: a blog's `/feed`, a podcast, a newsletter. |
 
-Any RSS or Atom URL works with `"kind": "social"` or `"kind": "rss"`.
+X and Instagram have no official feeds, so the URLs above go through two free
+public bridges. Both work today but they are volunteers' services: if one starts
+answering an error, the run logs will say so and the other sources keep working.
+If you'd rather not depend on them, point the `url` at any feed you control.
 
 ### Twitch live alerts
 
@@ -145,6 +146,9 @@ an announcement.
   say when a stream actually goes live — that's why precise live alerts use Twitch.
 - Feeds update at their own pace; a brand-new post can take a few minutes to appear
   even if you run the bot immediately.
+- The X and Instagram rows use free third-party bridges (FxTwitter and RSS-Bridge).
+  They can go down or start rate-limiting without notice; a failed source only logs a
+  warning and the rest keep running.
 
 ## Troubleshooting
 
