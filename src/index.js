@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { fetchFeed, resolveYoutubeChannelId, youtubeFeedUrl } from "./feed.js";
 import { fetchTwitchLive, twitchCredentials } from "./twitch.js";
-import { buildMessage, buildTestMessage, deliver } from "./discord.js";
+import { buildLiveEndedMessage, buildMessage, buildTestMessage, deliver, editMessage } from "./discord.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
 import { log, warn } from "./util.js";
 
@@ -49,18 +49,137 @@ async function youtubeUrl(source, state) {
   return youtubeFeedUrl(channelId);
 }
 
-async function itemsFor(source, state, twitch) {
-  if (source.kind === "twitch") {
-    if (!twitch) {
-      throw new Error("needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET (see README.md)");
-    }
-    const login = source.handle.toLowerCase();
-    const items = await fetchTwitchLive([login], twitch);
-    return items.filter((item) => !item.login || item.login === login);
-  }
-
+async function feedItemsFor(source, state) {
   const url = source.kind === "youtube" ? await youtubeUrl(source, state) : source.url;
   return fetchFeed(url);
+}
+
+/**
+ * What we remember about the stream we are tracking, so the next run can tell
+ * "still live", "new stream" and "went offline" apart.
+ */
+function liveSnapshot(item, previous = null) {
+  return {
+    id: item.id,
+    title: item.title,
+    url: item.url,
+    imageUrl: item.imageUrl ?? null,
+    game: item.game ?? null,
+    startedAt: item.publishedAt ?? new Date().toISOString(),
+    messageId: previous?.messageId ?? null,
+    announced: previous?.announced === true,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function runTwitch(source, { state, config, twitch, args, pending }) {
+  const login = source.handle.toLowerCase();
+  const previous = state.sources[source.id];
+  const stored = previous?.live ?? null;
+  const channel = source.channel || "";
+  const items = (await fetchTwitchLive([login], twitch)).filter(
+    (item) => !item.login || item.login === login,
+  );
+  const current = items[0] ?? null;
+  const stats = { announced: 0, ended: 0, seeded: 0, quiet: 0 };
+
+  const writeState = (live) => {
+    state.sources[source.id] = {
+      ...(previous ?? {}),
+      seen: mergeSeen(
+        items.map((item) => item.id),
+        previous?.seen ?? [],
+      ),
+      checkedAt: new Date().toISOString(),
+      live: live ?? null,
+    };
+  };
+
+  if (!previous) {
+    // First run for this source: remember the current stream without announcing it.
+    writeState(current ? liveSnapshot(current) : null);
+    stats.seeded = items.length;
+    log(
+      `[${source.id}] first run for this source: recorded ${items.length} existing item(s) without announcing`,
+    );
+    return stats;
+  }
+
+  const postLive = async () => {
+    const message = buildMessage(source, [current], { brand: config.brand });
+    if (args.dryRun) {
+      pending.push({ source, message });
+      log(`[${source.id}] would announce that the stream is live`);
+      return;
+    }
+    const posted = await deliver([message], { channel });
+    writeState({ ...liveSnapshot(current), announced: true, messageId: posted.ids[0] ?? null });
+    stats.announced += 1;
+    log(`[${source.id}] announced the live stream`);
+  };
+
+  const refreshLive = async (snapshot) => {
+    const message = buildMessage(source, [current], { brand: config.brand });
+    if (args.dryRun) {
+      pending.push({ source, message });
+      log(`[${source.id}] would refresh the live message`);
+      return;
+    }
+    if (!snapshot.messageId) {
+      const posted = await deliver([message], { channel });
+      writeState({ ...liveSnapshot(current), announced: true, messageId: posted.ids[0] ?? null });
+      log(`[${source.id}] posted the live message again`);
+      return;
+    }
+    const edited = await editMessage({ messageId: snapshot.messageId }, message, { channel });
+    if (edited.missing) {
+      const posted = await deliver([message], { channel });
+      writeState({ ...liveSnapshot(current), announced: true, messageId: posted.ids[0] ?? null });
+      log(`[${source.id}] live message was gone; posted a new one`);
+      return;
+    }
+    writeState({ ...liveSnapshot(current), announced: true, messageId: snapshot.messageId });
+    log(`[${source.id}] refreshed the live message`);
+  };
+
+  const closeLive = async (snapshot) => {
+    if (!snapshot.announced || !snapshot.messageId) {
+      writeState(null);
+      stats.quiet += 1;
+      log(`[${source.id}] the stream ended, but it had not been announced`);
+      return;
+    }
+    const message = buildLiveEndedMessage(source, snapshot, {
+      brand: config.brand,
+      endedAt: snapshot.updatedAt,
+    });
+    if (args.dryRun) {
+      pending.push({ source, message });
+      log(`[${source.id}] would mark the live message as ended`);
+      return;
+    }
+    const edited = await editMessage({ messageId: snapshot.messageId }, message, { channel });
+    if (edited.missing) await deliver([message], { channel });
+    writeState(null);
+    stats.ended += 1;
+    log(`[${source.id}] marked the stream as ended`);
+  };
+
+  if (current) {
+    if (stored && stored.id === current.id && stored.announced) {
+      await refreshLive(stored);
+    } else {
+      if (stored && stored.id !== current.id && stored.announced) await closeLive(stored);
+      await postLive();
+    }
+  } else if (stored) {
+    await closeLive(stored);
+  } else {
+    stats.quiet += 1;
+    log(`[${source.id}] nothing new`);
+  }
+
+  return stats;
 }
 
 async function main() {
@@ -102,13 +221,34 @@ async function main() {
   const pending = [];
   const failures = [];
   let announced = 0;
+  let ended = 0;
   let seeded = 0;
   let quiet = 0;
 
   for (const source of sources) {
+    if (source.kind === "twitch") {
+      if (!twitch) {
+        const message = "needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET (see README.md)";
+        failures.push(`${source.id}: ${message}`);
+        warn(`[${source.id}] ${message}`);
+        continue;
+      }
+      try {
+        const stats = await runTwitch(source, { state, config, twitch, args, pending });
+        announced += stats.announced;
+        ended += stats.ended;
+        seeded += stats.seeded;
+        quiet += stats.quiet;
+      } catch (error) {
+        failures.push(`${source.id}: ${error.message}`);
+        warn(`[${source.id}] ${error.message}`);
+      }
+      continue;
+    }
+
     let items;
     try {
-      items = await itemsFor(source, state, twitch);
+      items = await feedItemsFor(source, state);
     } catch (error) {
       failures.push(`${source.id}: ${error.message}`);
       warn(`[${source.id}] ${error.message}`);
@@ -143,7 +283,7 @@ async function main() {
         log(`[${source.id}] would announce ${toAnnounce.length} new item(s)`);
       } else {
         try {
-          await deliver([message]);
+          await deliver([message], { channel: source.channel || "" });
           announced += toAnnounce.length;
           log(`[${source.id}] announced ${toAnnounce.length} new item(s)`);
         } catch (error) {
@@ -158,7 +298,11 @@ async function main() {
     }
 
     state.sources[source.id] = {
-      seen: mergeSeen(items.map((item) => item.id), previous?.seen ?? []),
+      ...(previous ?? {}),
+      seen: mergeSeen(
+        items.map((item) => item.id),
+        previous?.seen ?? [],
+      ),
       checkedAt: new Date().toISOString(),
     };
   }
@@ -176,7 +320,7 @@ async function main() {
 
   await saveState(statePath, state);
   log(
-    `Done: ${announced} announced, ${seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
+    `Done: ${announced} announced, ${ended} stream(s) marked ended, ${seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
   );
   if (failures.length) process.exitCode = 1;
 }
