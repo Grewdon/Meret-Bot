@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # Seconds between checks. 300 is gentle on the free X/Instagram bridges.
+      # Seconds between feed checks. 300 is gentle on the free X/Instagram bridges.
       INTERVAL: "300"
       STATE: /data/state.json
     volumes:
