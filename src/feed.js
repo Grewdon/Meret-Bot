@@ -46,6 +46,11 @@ function pickImage(node) {
   return group ? pickImage(group) : null;
 }
 
+function firstImageFromHtml(value) {
+  const match = String(value ?? "").match(/<img[^>]+src=["']([^"']+)["']/i);
+  return match ? match[1] : null;
+}
+
 function makeItem({ id, title, url, summary, publishedAt, imageUrl }, feedUrl) {
   const cleanTitle = plainText(title) || "Untitled";
   const cleanUrl = /^https?:\/\//i.test(url ?? "") ? url : feedUrl;
@@ -56,7 +61,7 @@ function makeItem({ id, title, url, summary, publishedAt, imageUrl }, feedUrl) {
     url: cleanUrl,
     summary: truncate(plainText(summary), 500),
     publishedAt: publishedAt ?? null,
-    imageUrl: imageUrl ?? null,
+    imageUrl: imageUrl ?? firstImageFromHtml(summary) ?? null,
   };
 }
 
