@@ -1,36 +1,36 @@
 {
-  "brand": "Your Name",
+  "brand": "Grewdon",
   "maxPerRun": 5,
   "sources": [
     {
       "id": "twitch",
       "kind": "twitch",
       "name": "Twitch",
-      "handle": "yourtwitchlogin"
+      "handle": "grewdon_gg21"
     },
     {
       "id": "youtube",
       "kind": "youtube",
       "name": "YouTube",
-      "handle": "@yourchannel"
+      "handle": "@Grewdon_GG21"
     },
     {
       "id": "x",
       "kind": "social",
       "name": "X",
-      "url": "https://fxtwitter.com/yourxhandle/feed.xml"
+      "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml"
     },
     {
       "id": "instagram",
       "kind": "social",
       "name": "Instagram",
-      "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=yourinstagram&format=Atom"
+      "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=grewdon_gg21&format=Atom"
     },
     {
       "id": "bluesky",
       "kind": "social",
       "name": "Bluesky",
-      "url": "https://bsky.app/profile/yourhandle.bsky.social/rss"
+      "url": "https://bsky.app/profile/grewdon.bsky.social/rss"
     }
   ]
 }
