@@ -75,10 +75,13 @@ Set these as the deployment's environment variables: `DISCORD_BOT_TOKEN`,
 `STATE` pointing at persistent per-app storage outside the deploy folder — a redeploy
 builds into a fresh directory, so a `state.json` left there is lost.
 
-With `PORT` set the bot answers `GET /health` with JSON (`ok`, `connected`, `presence`,
-`checkRunning`, `lastCheck`, `uptimeSeconds`), so the host's health check sees a live
-app. That is the only thing it ever listens for; alerts go out over outbound
-connections only.
+With `PORT` set the bot answers `GET /health` with JSON: `ok`, `state` (`starting`,
+`connecting`, `connected` or `error`), `lastError`, `connected`, `presence`,
+`checkRunning`, `lastCheck`, `uptimeSeconds`. It starts listening before it contacts
+Discord, and a missing or rejected token no longer ends the process: it stays up,
+retries about once a minute, and `/health` carries the reason, so a misconfigured
+deployment reports the error instead of showing as an unexplained restart loop. That is
+the only thing it ever listens for; alerts go out over outbound connections only.
 
 Two phone notes: disable battery optimisation for Homedroid, or Android's Doze freezes
 the app and drops the gateway connection; and switch the GitHub Actions schedule off
