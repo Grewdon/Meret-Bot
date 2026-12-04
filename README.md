@@ -69,6 +69,7 @@ anything, run the workflow with the **dry_run** input checked and read the log.
 | `channel` | all | Optional channel id to send this source's alerts somewhere other than `DISCORD_CHANNEL_ID`. The bot needs *View Channels* and *Send Messages* there. |
 | `color` | all | Optional embed colour as a number, e.g. `10181046`. |
 | `maxPerRun` | all | Optional cap on items announced per check (max 10). |
+| `maxAgeDays` | all | Ignore items older than this many days instead of announcing them. Old posts found in a feed window are recorded as seen silently. Top-level default, overridable per source. |
 | `announceOnFirstRun` | all | `true` posts the newest existing item the first time a source is added. Off by default so the bot doesn't spam old posts. |
 
 Top-level `brand` is appended to each embed's footer; top-level `maxPerRun` is the
@@ -116,6 +117,13 @@ once, when the stream first goes live — edits never ping.
 
 Stream-end detection needs two runs to notice, so expect the "ended" edit up to one
 schedule interval after you stop.
+
+### Stale items
+
+Feeds re-shuffle their window, so a post you made years ago can suddenly appear as
+"new" and get announced (and ping). `maxAgeDays` stops that: anything older than the
+limit is marked as seen without posting. The limit is top-level and overridable per
+source, and it defaults to off (`0`) if you leave it out.
 
 ### Pings
 
