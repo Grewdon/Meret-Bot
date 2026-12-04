@@ -66,6 +66,7 @@ anything, run the workflow with the **dry_run** input checked and read the log.
 | `handle` | youtube, twitch | YouTube `@handle` (or channel URL), or your Twitch login. |
 | `url` | social, rss, youtube | RSS/Atom feed address. For YouTube you can use a feed URL instead of a handle. |
 | `mention` | all | Optional ping added above the embed: `@everyone`, `<@USER_ID>` or `<@&ROLE_ID>`. |
+| `channel` | all | Optional channel id to send this source's alerts somewhere other than `DISCORD_CHANNEL_ID`. The bot needs *View Channels* and *Send Messages* there. |
 | `color` | all | Optional embed colour as a number, e.g. `10181046`. |
 | `maxPerRun` | all | Optional cap on items announced per check (max 10). |
 | `announceOnFirstRun` | all | `true` posts the newest existing item the first time a source is added. Off by default so the bot doesn't spam old posts. |
@@ -100,6 +101,21 @@ Twitch has no RSS, so the bot uses the official Twitch API:
 
 Without them, Twitch sources are skipped with a warning and everything else keeps
 working.
+
+### Live messages
+
+A Twitch source keeps **one message per stream**. The run that finds you live posts
+the card; each later run edits that same message in place, so the viewer count and
+title stay current; and when the stream stops the bot edits it to
+*Stream ended • 2h 14m*. A two-hour stream therefore leaves one message behind
+instead of a start post and a stop post.
+
+The message id is stored in `state.json`, so it survives between runs. If you delete
+the card by hand, the bot posts a fresh one instead of failing. A `mention` pings
+once, when the stream first goes live — edits never ping.
+
+Stream-end detection needs two runs to notice, so expect the "ended" edit up to one
+schedule interval after you stop.
 
 ### Posting as the bot, or as a webhook
 
@@ -139,8 +155,9 @@ With Node, use `node src/index.js` instead and pass `--env-file=.env`.
   channel ids (cached in `state.json`).
 - `src/xml.js` — a tiny XML reader for feeds, so there are no npm dependencies.
 - `src/twitch.js` — Twitch Helix live-status checks.
-- `src/discord.js` — builds the embeds and posts them (with rate-limit retries).
-- `state.json` — ids already announced, committed back by the workflow.
+- `src/discord.js` — builds the embeds, posts and edits them (with rate-limit retries).
+- `state.json` — ids already announced plus the live message being tracked, committed
+  back by the workflow.
 
 The workflow commits `state.json` after each run, which is how the bot avoids
 reposting the same video or stream. Don't edit it by hand unless you want to force
