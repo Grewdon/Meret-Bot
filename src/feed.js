@@ -1,25 +1,39 @@
 import { createHash } from "node:crypto";
 import { parseXml, child, children, textOf } from "./xml.js";
-import { USER_AGENT, plainText, toIsoDate, truncate } from "./util.js";
+import { USER_AGENT, plainText, sleep, toIsoDate, truncate } from "./util.js";
 
 const ACCEPT_FEED =
   "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5";
 const ACCEPT_HTML = "text/html, application/xhtml+xml";
 
 export async function fetchText(url, accept = ACCEPT_FEED) {
-  const response = await fetch(url, {
-    headers: {
-      "user-agent": USER_AGENT,
-      accept,
-      "accept-language": "en-US,en;q=0.8",
-    },
-    redirect: "follow",
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} ${response.statusText} from ${url}`.trim());
+  const headers = {
+    "user-agent": USER_AGENT,
+    accept,
+    "accept-language": "en-US,en;q=0.8",
+  };
+
+  // Public feed bridges occasionally answer a transient 404/429; one retry is
+  // enough to ride those out without hammering a service that is really down.
+  let lastError = `could not fetch ${url}`;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const response = await fetch(url, {
+        headers,
+        redirect: "follow",
+        signal: AbortSignal.timeout(20000),
+      });
+      if (response.ok) return await response.text();
+
+      lastError = `HTTP ${response.status} ${response.statusText} from ${url}`.trim();
+      if (attempt === 2 || response.status === 401 || response.status === 403) break;
+    } catch (error) {
+      lastError = `${error.message} (${url})`;
+      if (attempt === 2) break;
+    }
+    await sleep(1200);
   }
-  return await response.text();
+  throw new Error(lastError);
 }
 
 function hashId(value) {
@@ -52,14 +66,16 @@ function firstImageFromHtml(value) {
 }
 
 function makeItem({ id, title, url, summary, publishedAt, imageUrl }, feedUrl) {
-  const cleanTitle = plainText(title) || "Untitled";
+  const summaryText = plainText(summary);
+  // Bluesky and some microblog feeds ship no title, so fall back to the post text.
+  const cleanTitle = plainText(title) || truncate(summaryText, 90) || "Untitled";
   const cleanUrl = /^https?:\/\//i.test(url ?? "") ? url : feedUrl;
   const key = id || cleanUrl || hashId(`${cleanTitle}|${publishedAt ?? ""}`);
   return {
     id: key,
     title: truncate(cleanTitle, 250),
     url: cleanUrl,
-    summary: truncate(plainText(summary), 500),
+    summary: truncate(summaryText, 500),
     publishedAt: publishedAt ?? null,
     imageUrl: imageUrl ?? firstImageFromHtml(summary) ?? null,
   };
