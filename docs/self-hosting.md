@@ -16,7 +16,7 @@ docker compose logs -f      # watch it work; Ctrl-C is safe, the bot keeps runni
 ```
 
 The container loops every `INTERVAL` seconds (default 300) and keeps `state.json`
-in the `meret-state` volume, so restarts and rebuilds don't replay old posts. To
+in the `meret-state volume, so restarts and rebuilds don't replay old posts. To
 carry over the state from the GitHub-run copy:
 
 ```bash
@@ -42,11 +42,11 @@ still running, and `flock` stops a manual run from overlapping it.
 **Plain loop or cron**
 
 ```bash
-INTERVAL=120 ./bin/watch.sh      # loops forever; also honours STATE= and NODE_BIN=bun
+INTERVAL=120 bash bin/watch.sh   # loops forever; also honours STATE= and NODE_BIN=bun
 ```
 
 ```cron
-*/3 * * * * cd /opt/Meret-Bot && flock -n /tmp/meret.lock node src/index.js >> meret.log 2>&1
+j/3 * * * * cd /opt/Meret-Bot && flock -n /tmp/meret.lock node src/index.js >> meret.log 2>&1
 ```
 
 Whatever you choose:
@@ -56,6 +56,6 @@ treats every source as new and records them silently (nothing is posted), but it
 forgets the live card it was editing, so a stream in progress gets a second card.
 - Never let two runs overlap: both read the state file and can both post the same item.
 - The 5-minute default is gentle on the free X and Instagram bridges; 120 seconds
-  works fine if you want alerts sooner.
+works fine if you want alerts sooner.
 - Now that the tokens live on your server, rotate the bot token and the Twitch
-  client secret, and keep `.env` out of git (it already is).
+client secret, and keep `.env` out of git (it already is).
