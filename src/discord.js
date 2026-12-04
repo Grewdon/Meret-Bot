@@ -13,7 +13,7 @@ export function styleFor(source) {
   return KIND_STYLE[source.kind] ?? KIND_STYLE.rss;
 }
 
-function allowedMentions(mentions) {
+export function allowedMentions(mentions) {
   const parse = [];
   const roles = [];
   const users = [];

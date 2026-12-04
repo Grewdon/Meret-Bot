@@ -5,6 +5,7 @@ import { loadConfig } from "./config.js";
 import { fetchFeed, resolveYoutubeChannelId, youtubeFeedUrl } from "./feed.js";
 import { fetchTwitchLive, twitchCredentials } from "./twitch.js";
 import { buildLiveEndedMessage, buildMessage, buildTestMessage, deliver, editMessage } from "./discord.js";
+import { buildArchipelagoMessage, describeEvents, diffRoom, readRoom } from "./archipelago.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
 import { log, warn } from "./util.js";
 
@@ -182,6 +183,64 @@ async function runTwitch(source, { state, config, twitch, args, pending }) {
   return stats;
 }
 
+/**
+ * Archipelago rooms: read each room, compare it with the last run, post one message per
+ * room that has news. The first run records a baseline silently, so adding a room
+ * never announces its backlog.
+ */
+async function runArchipelago(rooms, { state, config, args, pending, failures }) {
+  let posts = 0;
+  let seeded = 0;
+
+  for (const room of rooms) {
+    let snapshot;
+    try {
+      snapshot = await readRoom(room);
+    } catch (error) {
+      failures.push(`${room.id}: ${error.message}`);
+      warn(`[${room.id}] ${error.message}`);
+      continue;
+    }
+
+    const previous = state.archipelago.rooms[room.id] ?? null;
+    const diff = diffRoom(snapshot, previous);
+
+    if (!diff.seeded) {
+      state.archipelago.rooms[room.id] = diff.state;
+      seeded += 1;
+      log(`[${room.id}] first run for this room: recorded ${snapshot.slots.length} slot(s) without announcing`);
+      continue;
+    }
+
+    const message = buildArchipelagoMessage(room, diff.events, { brand: config.brand });
+    if (!message) {
+      state.archipelago.rooms[room.id] = diff.state;
+      log(`[${room.id}] nothing new`);
+      continue;
+    }
+
+    if (args.dryRun) {
+      state.archipelago.rooms[room.id] = diff.state;
+      pending.push({ source: room, message });
+      log(`[${room.id}] would post an update (${describeEvents(diff.events)})`);
+      continue;
+    }
+
+    try {
+      await deliver([message], { channel: room.channel || "" });
+      state.archipelago.rooms[room.id] = diff.state;
+      posts += 1;
+      log(`[${room.id}] posted an update (${describeEvents(diff.events)})`);
+    } catch (error) {
+      // The state stays where it was so the next run announces these events again.
+      failures.push(`${room.id}: ${error.message}`);
+      warn(`[${room.id}] ${error.message}`);
+    }
+  }
+
+  return { posts, seeded };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -212,9 +271,12 @@ async function main() {
   const sources = args.source
     ? config.sources.filter((source) => source.id === args.source)
     : config.sources;
-  if (!sources.length) {
-    const available = config.sources.map((source) => source.id).join(", ");
-    throw new Error(`No source with id "${args.source}". Configured sources: ${available}`);
+  const rooms = args.source
+    ? config.archipelago.filter((room) => room.id === args.source)
+    : config.archipelago;
+  if (!sources.length && !rooms.length) {
+    const available = [...config.sources, ...config.archipelago].map((entry) => entry.id).join(", ");
+    throw new Error(`No source with id "${args.source}". Configured: ${available || "(none)"}`);
   }
 
   const twitch = twitchCredentials();
@@ -224,6 +286,8 @@ async function main() {
   let ended = 0;
   let seeded = 0;
   let quiet = 0;
+
+  const roomResult = await runArchipelago(rooms, { state, config, args, pending, failures });
 
   for (const source of sources) {
     if (source.kind === "twitch") {
@@ -339,7 +403,7 @@ async function main() {
 
   await saveState(statePath, state);
   log(
-    `Done: ${announced} announced, ${ended} stream(s) marked ended, ${seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
+    `Done: ${announced} announced, ${ended} stream(s) marked ended, ${roomResult.posts} room update(s), ${seeded + roomResult.seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
   );
   if (failures.length) process.exitCode = 1;
 }
