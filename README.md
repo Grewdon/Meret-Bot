@@ -1,8 +1,8 @@
 # Social alerts bot
 
 A small Discord bot that announces your new videos, livestreams and social posts.
-It runs on GitHub Actions — no server, no database, no dependencies — and posts to
-a Discord webhook.
+It runs on GitHub Actions — no server, no database, no dependencies — and posts as
+your own Discord bot.
 
 Every 10 minutes a scheduled workflow checks the sources in `config.json`, compares
 them with what it has already announced in `state.json`, and posts anything new to
@@ -15,9 +15,12 @@ and you never pay for hosting.
 
 ## Setup
 
-1. **Create a Discord webhook.** In Discord: *Server Settings → Integrations →
-   Webhooks → New Webhook*, pick the channel, then **Copy Webhook URL**.
-   The webhook needs *Send Messages* and *Embed Links* in that channel.
+1. **Set up the Discord bot.** At <https://discord.com/developers/applications>, open
+   your application → *Bot* → **Reset Token** and copy the token. Then invite the bot
+   to your server with the `bot` scope and *View Channels*, *Send Messages*, *Embed
+   Links* permissions. Keep the token for step 4; it posts as the bot's own name and
+   avatar. (A webhook is the alternative — see below — but it posts under a webhook
+   identity, not your bot.)
 
 2. **Fill in `config.json`** with your own sources (see below) and delete the rows
    you don't use.
@@ -26,13 +29,15 @@ and you never pay for hosting.
    minutes are unlimited there, and a 10-minute schedule would use up the free
    private-repo quota quickly.
 
-4. **Add the webhook as a secret.** Repo → *Settings → Secrets and variables → Actions
-   → New repository secret*: name `DISCORD_WEBHOOK_URL`, value the URL from step 1.
+4. **Add the secrets.** Repo → *Settings → Secrets and variables → Actions →
+   New repository secret*: `DISCORD_BOT_TOKEN` (the token from step 1) and
+   `DISCORD_CHANNEL_ID` (Discord → *Settings → Advanced → Developer Mode*, then
+   right-click the target channel → **Copy Channel ID**).
 
 5. **Run it once.** *Actions* tab → enable workflows → *Social alerts* →
    *Run workflow*. The first run for each source only records what already exists,
-   so it won't dump your whole backlog into the channel. Use the **test** input (or
-   `--test` locally) to check that the webhook works.
+   so it won't dump your whole backlog into the channel. Run it again with the
+   **test** input checked (or `--test` locally) to confirm the bot can post.
 
 After that it runs on its own. To preview what would be posted without sending
 anything, run the workflow with the **dry_run** input checked and read the log.
@@ -96,23 +101,28 @@ Twitch has no RSS, so the bot uses the official Twitch API:
 Without them, Twitch sources are skipped with a warning and everything else keeps
 working.
 
-### Using a bot token instead of a webhook
+### Posting as the bot, or as a webhook
 
-If you already have a Discord application, the bot can post as itself instead:
+By default alerts are sent over the Discord REST API as your bot, so they carry its
+name and avatar:
 
-1. Create a bot at <https://discord.com/developers/applications>, invite it to your
-   server with *Send Messages* and *Embed Links* permissions.
-2. Add secrets `DISCORD_BOT_TOKEN` and `DISCORD_CHANNEL_ID` (enable *Developer Mode*,
-   then right-click the channel → *Copy Channel ID*).
+1. <https://discord.com/developers/applications> → your app → *Bot* → **Reset Token**,
+   and copy the token (it is shown once).
+2. Invite the bot: *OAuth2 → URL Generator*, scope `bot`, permissions
+   *View Channels*, *Send Messages*, *Embed Links*, then open the generated URL.
+3. Add secrets `DISCORD_BOT_TOKEN` and `DISCORD_CHANNEL_ID` (*Developer Mode* on,
+   right-click the channel → *Copy Channel ID*).
 
-If `DISCORD_WEBHOOK_URL` is set it wins; otherwise the token pair is used.
+If you would rather use a webhook (*Server Settings → Integrations → Webhooks*), add
+`DISCORD_WEBHOOK_URL` and leave the bot secrets unset. A configured bot wins over a
+webhook, so remove `DISCORD_BOT_TOKEN` if you want to switch back to a webhook.
 
 ## Running it locally
 
 Node 20+ or Bun is enough — there is nothing to install.
 
 ```bash
-cp .env.example .env      # then put your webhook URL in it
+cp .env.example .env      # then add DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID
 bun src/index.js --test          # send a test alert
 bun src/index.js --dry-run       # show what would be posted, change nothing
 bun src/index.js                 # real run; writes state.json
@@ -154,7 +164,8 @@ an announcement.
 
 | Symptom | Fix |
 | --- | --- |
-| `HTTP 401` / `HTTP 404` from Discord | The webhook was deleted or rotated — create a new one and update the secret. |
+| `HTTP 401` from Discord | The bot token was reset (or the webhook deleted) — copy the current value into the secret. |
+| `HTTP 403` from Discord | The bot can't post in that channel: check it was invited and has *View Channels*, *Send Messages* and *Embed Links*. |
 | `HTTP 404` from a feed URL | The handle or URL in `config.json` is wrong. |
 | Workflow fails at the commit step | *Settings → Actions → General → Workflow permissions* must allow read **and write**. |
 | Nothing posted after the first run | The first run only records existing items; you get alerts from the next new post on. |
