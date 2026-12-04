@@ -49,8 +49,8 @@ anything, run the workflow with the **dry_run** input checked and read the log.
   "brand": "Your Name",
   "maxPerRun": 5,
   "sources": [
-    { "id": "twitch", "kind": "twitch", "name": "Twitch", "handle": "yourtwitchlogin" },
-    { "id": "youtube", "kind": "youtube", "name": "YouTube", "handle": "@yourchannel" },
+    { "id": "twitch", "kind": "twitch", "name": "Twitch", "handle": "yourtwitchlogin", "mention": ["<@&ROLE_ID>"] },
+    { "id": "youtube", "kind": "youtube", "name": "YouTube", "handle": "@yourchannel", "mention": ["<@&ROLE_ID>"] },
     { "id": "x", "kind": "social", "name": "X", "url": "https://fxtwitter.com/yourxhandle/feed.xml" },
     { "id": "instagram", "kind": "social", "name": "Instagram", "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=yourinstagram&format=Atom" },
     { "id": "bluesky", "kind": "social", "name": "Bluesky", "url": "https://bsky.app/profile/you.bsky.social/rss" }
@@ -65,7 +65,7 @@ anything, run the workflow with the **dry_run** input checked and read the log.
 | `name` | all | Label shown in Discord. Defaults to `id`. |
 | `handle` | youtube, twitch | YouTube `@handle` (or channel URL), or your Twitch login. |
 | `url` | social, rss, youtube | RSS/Atom feed address. For YouTube you can use a feed URL instead of a handle. |
-| `mention` | all | Optional ping added above the embed: `@everyone`, `<@USER_ID>` or `<@&ROLE_ID>`. |
+| `mention` | all | Optional ping added above the embed: `@everyone`, `<@USER_ID>` or `<@&ROLE_ID>`. Use an array to ping several roles at once, e.g. `["<@&123…>", "<@&456…>"]`. |
 | `channel` | all | Optional channel id to send this source's alerts somewhere other than `DISCORD_CHANNEL_ID`. The bot needs *View Channels* and *Send Messages* there. |
 | `color` | all | Optional embed colour as a number, e.g. `10181046`. |
 | `maxPerRun` | all | Optional cap on items announced per check (max 10). |
@@ -116,6 +116,22 @@ once, when the stream first goes live — edits never ping.
 
 Stream-end detection needs two runs to notice, so expect the "ended" edit up to one
 schedule interval after you stop.
+
+### Pings
+
+Each source can ping one or more roles, so followers of the platform that produced
+the post are the ones notified:
+
+```json
+"mention": ["<@&ROLE_ID>"]
+```
+
+- The ping lives in the message content, on the same message as the embed.
+- Only new posts ping. First runs, the live message's viewer-count refreshes and the
+  "stream ended" edit never do.
+- A batch is one message, so several new posts in one check ping once, not once each.
+- The bot needs *Mention Everyone* in the channel to ping a role that is set to
+  not-mentionable. Roles marked mentionable need no extra permission.
 
 ### Posting as the bot, or as a webhook
 
