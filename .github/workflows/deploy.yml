@@ -1,0 +1,12 @@
+name: Deploy to Homedroid
+on:
+  push:
+    branches: [main]
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger a deploy on Homedroid
+        run: |
+          curl --fail-with-body -X POST "https://homedroid.tail07fbba.ts.net/hooks/deploy/meret?wait=1" \
+            -H "Authorization: Bearer ${{ secrets.HOMEDROID_DEPLOY_TOKEN }}"
