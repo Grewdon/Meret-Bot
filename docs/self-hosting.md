@@ -1,45 +1,93 @@
-# Self-hosting: running it all day on your own server
+# Self-hosting: keeping Meret online and checking feeds all day
 
-How to run Meret on a machine you own instead of GitHub Actions. Everything
-else about the bot is in [the README](../README.md).
+How to run Meret on a machine you own instead of GitHub Actions. Everything else
+about the bot is in [the README](../README.md).
 
-GitHub Actions is only a clock and a place to keep `state.json`. To watch your feeds
-from your own box all day, run the same one-shot program on a schedule there — no
-port is opened and no long-lived Discord connection is needed. Pick one:
+There are two ways to run it there:
 
-**Docker (when the box already runs containers)**
+- **Gateway mode** — `node src/gateway.js` (or `bun src/gateway.js`). The bot holds
+  a Discord gateway connection, so it shows up in your member list as an
+  online/idle member and stays there, and it runs the feed checks in the same
+  process. This is what the Docker image starts.
+- **Poll-only mode** — `node src/index.js` on a timer. Posts the same alerts but
+  keeps no connection, so the bot appears offline in the server.
+
+Gateway mode needs Node 22+ (the first version with a built-in WebSocket) or Bun.
+Poll-only mode still runs on Node 20, including on GitHub Actions.
+
+## Presence
+
+The gateway process sets a presence when it connects and re-sends it after every
+reconnect, so the status survives network blips:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRESENCE_STATUS` | `idle` | `online`, `idle`, `dnd` or `invisible`. `idle` marks the bot as away while it stays connected. |
+| `PRESENCE_ACTIVITY` | *(none)* | Text shown under the bot's name, for example `the troupe`. |
+| `PRESENCE_ACTIVITY_TYPE` | `0` | `0` playing, `1` streaming, `2` listening, `3` watching, `5` competing. |
+
+An unrecognised status falls back to `idle`. Presence needs no privileged intents:
+the bot identifies with `intents: 0`, because it never reads message content.
+A bot's status only shows to other people in shared servers, and Discord renders
+the bot's own status to itself as online regardless.
+
+## Docker
 
 ```bash
-cp .env.example .env        # fill in the tokens
+cp .env.example .env        # DISCORD_BOT_TOKEN, DISCORD_CHANNEL_ID, Twitch keys
 docker compose up -d --build
-docker compose logs -f      # watch it work; Ctrl-C is safe, the bot keeps running
+docker compose logs -f      # presence + each feed check; Ctrl-C is safe
 ```
 
-The container loops every `INTERVAL` seconds (default 300) and keeps `state.json`
-in the `meret-state` volume, so restarts and rebuilds don't replay old posts. To
-carry over the state from the GitHub-run copy:
+The container runs gateway mode: it stays connected and checks feeds every
+`INTERVAL` seconds (default 300), keeping `state.json` in the `meret-state` volume
+so restarts and rebuilds don't replay old posts. Set `PRESENCE_STATUS` or
+`PRESENCE_ACTIVITY` in `docker-compose.yml` (or `.env`) to change the status.
+
+To carry over the state from a GitHub-run copy:
 
 ```bash
 docker compose run --rm --entrypoint sh meret -c 'cat > /data/state.json' < state.json
 ```
 
-**systemd timer (bare-metal Linux)**
-
-Copy `deploy/meret.service` and `deploy/meret.timer` into `/etc/systemd/system/`,
-set the user and `WorkingDirectory` in the service to match where you put the
-folder, then:
+To run one poll and exit instead — for example from an external scheduler:
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now meret.timer
-systemctl list-timers meret.timer     # shows the next check
-journalctl -u meret.service -f        # shows each check's log
+docker compose run --rm meret node src/index.js
 ```
 
-The timer fires every two minutes, systemd won't start a second copy while one is
-still running, and `flock` stops a manual run from overlapping it.
+## systemd, bare metal
 
-**Plain loop or cron**
+Gateway mode, as a normal service that restarts itself:
+
+```ini
+[Unit]
+Description=Meret (gateway)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=meret
+WorkingDirectory=/opt/Meret-Bot
+EnvironmentFile=/opt/Meret-Bot/.env
+ExecStart=/usr/bin/node src/gateway.js
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`systemctl enable --now meret` starts it and `journalctl -u meret -f` shows the
+presence and every check.
+
+Poll-only on a timer is in `deploy/meret.service` and `deploy/meret.timer`: copy
+both into `/etc/systemd/system/`, set the user and `WorkingDirectory`, then
+`systemctl enable --now meret.timer`. It fires every two minutes, systemd won't
+start a second copy while one is running, and `flock` stops a manual run from
+overlapping it.
+
+## Plain loop or cron (poll-only)
 
 ```bash
 INTERVAL=120 bash bin/watch.sh   # loops forever; also honours STATE= and NODE_BIN=bun
@@ -49,13 +97,17 @@ INTERVAL=120 bash bin/watch.sh   # loops forever; also honours STATE= and NODE_B
 */3 * * * * cd /opt/Meret-Bot && flock -n /tmp/meret.lock node src/index.js >> meret.log 2>&1
 ```
 
-Whatever you choose:
+## Whatever you choose
 
 - Keep `state.json` on storage that survives restarts. If it is lost, the next run
-treats every source as new and records them silently (nothing is posted), but it
-forgets the live card it was editing, so a stream in progress gets a second card.
-- Never let two runs overlap: both read the state file and can both post the same item.
+  treats every source as new and records them silently (nothing is posted), but it
+  forgets the live card it was editing, so a stream in progress gets a second card.
+- Never let two runs overlap: both read the state file and can both post the same
+  item. Gateway mode runs its own checks one at a time, so don't also point a cron
+  or a second container at the same state file.
 - The 5-minute default is gentle on the free X and Instagram bridges; 120 seconds
   works fine if you want alerts sooner.
 - Now that the tokens live on your server, rotate the bot token and the Twitch
   client secret, and keep `.env` out of git (it already is).
+- `DISCORD_GATEWAY_URL` overrides the gateway address. It exists so the gateway
+  client can be pointed at a local stub while testing; leave it unset in normal use.
