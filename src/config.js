@@ -1,6 +1,69 @@
 import { readFile } from "node:fs/promises";
+import { ROOM_EVENTS, parseRoomUrl } from "./archipelago.js";
 
 export const KINDS = ["youtube", "twitch", "social", "rss"];
+
+function mentionsOf(value, where) {
+  const raw = Array.isArray(value) ? value : [value ?? ""];
+  const mentions = raw.map((entry) => String(entry ?? "").trim()).filter(Boolean);
+  for (const mention of mentions) {
+    if (mention === "@everyone" || mention === "@here") continue;
+    if (!/^<@&\d{5,25}>$/.test(mention) && !/^<@!?\d{5,25}>$/.test(mention)) {
+      throw new Error(
+        `${where}.mention must be "@everyone", "@here", "<@&ROLE_ID>" or "<@USER_ID>"; an array is allowed for several pings.`,
+      );
+    }
+  }
+  return mentions;
+}
+
+function channelOf(value, where) {
+  const channel = String(value ?? "").trim();
+  if (channel && !/^\d{5,25}$/.test(channel)) {
+    throw new Error(
+      `${where}.channel must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).`,
+    );
+  }
+  return channel;
+}
+
+function eventsOf(value, where) {
+  if (value === undefined) return [...ROOM_EVENTS];
+  const raw = Array.isArray(value) ? value : [value];
+  const events = raw.map((entry) => String(entry ?? "").trim().toLowerCase()).filter(Boolean);
+  if (!events.length) {
+    throw new Error(`${where}.events must name at least one of: ${ROOM_EVENTS.join(", ")}.`);
+  }
+  for (const event of events) {
+    if (!ROOM_EVENTS.includes(event)) {
+      throw new Error(`${where}.events has "${event}"; allowed values are ${ROOM_EVENTS.join(", ")}.`);
+    }
+  }
+  return [...new Set(events)];
+}
+
+function roomOf(room, where) {
+  if (!room || typeof room !== "object") throw new Error(`${where} must be an object.`);
+
+  const id = String(room.id ?? "").trim();
+  if (!id) throw new Error(`${where} needs an "id", a short unique name such as "grewdon-room".`);
+
+  let target;
+  try {
+    target = parseRoomUrl(room.url);
+  } catch (error) {
+    throw new Error(`${where}.url ${error.message}`);
+  }
+
+  return {
+    id,
+    url: target.url,
+    name: String(room.name ?? id).trim() || id,
+    mentions: mentionsOf(room.mention, where),
+    channel: channelOf(room.channel, where),
+    events: eventsOf(room.events, where),
+  };
+}
 
 export async function loadConfig(file) {
   let raw;
@@ -18,7 +81,10 @@ export async function loadConfig(file) {
   }
 
   const sources = Array.isArray(parsed?.sources) ? parsed.sources : [];
-  if (!sources.length) throw new Error(`${file} needs a non-empty "sources" array.`);
+  const rooms = Array.isArray(parsed?.archipelago) ? parsed.archipelago : [];
+  if (!sources.length && !rooms.length) {
+    throw new Error(`${file} needs a non-empty "sources" array, or an "archipelago" array with at least one room.`);
+  }
 
   const usedIds = new Set();
   const normalized = sources.map((source, index) => {
@@ -50,24 +116,6 @@ export async function loadConfig(file) {
       ? Math.min(source.maxPerRun, 10)
       : undefined;
 
-    const channel = String(source.channel ?? "").trim();
-    if (channel && !/^\d{5,25}$/.test(channel)) {
-      throw new Error(
-        `${where}.channel must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).`,
-      );
-    }
-
-    const rawMentions = Array.isArray(source.mention) ? source.mention : [source.mention ?? ""];
-    const mentions = rawMentions.map((value) => String(value ?? "").trim()).filter(Boolean);
-    for (const mention of mentions) {
-      if (mention === "@everyone" || mention === "@here") continue;
-      if (!/^<@&\d{5,25}>$/.test(mention) && !/^<@!?\d{5,25}>$/.test(mention)) {
-        throw new Error(
-          `${where}.mention must be "@everyone", "@here", "<@&ROLE_ID>" or "<@USER_ID>"; an array is allowed for several pings.`,
-        );
-      }
-    }
-
     const maxAgeDays = Number.isInteger(source.maxAgeDays) && source.maxAgeDays > 0
       ? Math.min(source.maxAgeDays, 365)
       : undefined;
@@ -78,13 +126,22 @@ export async function loadConfig(file) {
       name: String(source.name ?? id).trim() || id,
       handle,
       url: source.url ? String(source.url).trim() : "",
-      mentions,
-      channel,
+      mentions: mentionsOf(source.mention, where),
+      channel: channelOf(source.channel, where),
       color: Number.isInteger(source.color) ? source.color : undefined,
       maxPerRun,
       maxAgeDays,
       announceOnFirstRun: source.announceOnFirstRun === true,
     };
+  });
+
+  const roomIds = new Set();
+  const normalizedRooms = rooms.map((room, index) => {
+    const where = `archipelago[${index}]`;
+    const id = String(room?.id ?? "").trim();
+    if (id && roomIds.has(id)) throw new Error(`${where} reuses the id "${id}".`);
+    if (id) roomIds.add(id);
+    return roomOf(room, where);
   });
 
   return {
@@ -96,5 +153,6 @@ export async function loadConfig(file) {
       ? Math.min(parsed.maxAgeDays, 365)
       : 0,
     sources: normalized,
+    archipelago: normalizedRooms,
   };
 }

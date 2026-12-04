@@ -5,7 +5,7 @@ import { warn } from "./util.js";
 const SEEN_LIMIT = 200;
 
 export function emptyState() {
-  return { version: 1, sources: {}, channels: {} };
+  return { version: 1, sources: {}, channels: {}, archipelago: { rooms: {} } };
 }
 
 export async function loadState(file) {
@@ -15,6 +15,12 @@ export async function loadState(file) {
       version: 1,
       sources: parsed?.sources && typeof parsed.sources === "object" ? parsed.sources : {},
       channels: parsed?.channels && typeof parsed.channels === "object" ? parsed.channels : {},
+      archipelago: {
+        rooms:
+          parsed?.archipelago?.rooms && typeof parsed.archipelago.rooms === "object"
+            ? parsed.archipelago.rooms
+            : {},
+      },
     };
   } catch (error) {
     if (error.code !== "ENOENT") {
