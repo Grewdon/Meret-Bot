@@ -61,6 +61,10 @@ let checkRunning = false;
 let lastCheck = null;
 let healthServer = null;
 
+// Surfaced by the health endpoint, so a broken deployment reports why instead of
+// looking like a restart loop. States: starting, connecting, connected, error.
+const health = { state: "starting", lastError: null };
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -197,11 +201,15 @@ function session(url, presence) {
           resumeUrl = payload.d?.resume_gateway_url ?? null;
           const name = payload.d?.user?.username ?? "the bot";
           log(`connected as ${name}; presence is "${presence.status}"`);
+          health.state = "connected";
+          health.lastError = null;
           acked = true;
           // Re-assert presence so it survives reconnects.
           send({ op: 3, d: presence });
         } else if (payload.t === "RESUMED") {
           log("reconnected to the same session");
+          health.state = "connected";
+          health.lastError = null;
           acked = true;
           send({ op: 3, d: presence });
         }
@@ -267,6 +275,8 @@ function startHealthServer(port) {
     }
     const body = JSON.stringify({
       ok: true,
+      state: health.state,
+      lastError: health.lastError,
       connected: sessionId !== null,
       presence: presenceFromEnv().status,
       checkRunning,
@@ -284,33 +294,35 @@ function startHealthServer(port) {
 }
 
 async function main() {
-  if (!token) {
-    throw new Error(
-      "DISCORD_BOT_TOKEN is empty. Gateway mode connects as the bot, so it needs the token (see README.md).",
-    );
-  }
-
-  const presence = presenceFromEnv();
-  const gatewayUrl = (process.env.DISCORD_GATEWAY_URL ?? "").trim() || (await discoverGateway());
-  log(`gateway: ${gatewayUrl}`);
-
-  // Only when the host asks for it: locally the bot opens no ports at all.
+  // The health endpoint comes up before anything touches the network, so a host that
+  // probes the port sees this process and its problem instead of a restart loop.
   const port = Number.parseInt(process.env.PORT ?? "", 10);
   if (Number.isInteger(port) && port > 0) startHealthServer(port);
 
+  const presence = presenceFromEnv();
   let backoff = 2000;
-  let attempt = 0;
 
   while (!stopping) {
-    attempt += 1;
+    health.state = "connecting";
+    let delay = backoff;
     try {
+      if (!token) {
+        throw new Error(
+          "DISCORD_BOT_TOKEN is empty. Gateway mode connects as the bot, so it needs the token (see README.md).",
+        );
+      }
+      const gatewayUrl = (process.env.DISCORD_GATEWAY_URL ?? "").trim() || (await discoverGateway());
+      log(`gateway: ${gatewayUrl}`);
+
       const result = await session(gatewayUrl, presence);
       if (stopping) break;
       if (FATAL_CODES.has(result.code)) {
-        throw new Error(
+        const fatal = new Error(
           `Discord closed the connection (${result.code}${result.reason ? `: ${result.reason}` : ""}); ` +
-            "that code means the token or the app setup is wrong, so retrying will not help.",
+            "the token or the app setup is wrong, so reconnecting will not help until it is fixed.",
         );
+        fatal.fatal = true;
+        throw fatal;
       }
       if (result.code === 1000) {
         log("connection closed normally; reconnecting");
@@ -321,10 +333,15 @@ async function main() {
       }
     } catch (error) {
       if (stopping) break;
-      warn(`${error.message}; retrying in ${Math.round(backoff / 1000)}s`);
+      health.state = "error";
+      health.lastError = error.message;
+      // A missing or rejected token stays that way, so knock at most once a minute
+      // rather than hammering Discord; a fixed deployment restarts the process anyway.
+      delay = error.fatal ? 60000 : backoff;
+      warn(`${error.message}; retrying in ${Math.round(delay / 1000)}s`);
     }
 
-    await sleep(backoff);
+    await sleep(delay);
     backoff = Math.min(backoff * 2, 60000);
     if (sessionId) backoff = 2000; // resume is cheap, so try again quickly
   }
