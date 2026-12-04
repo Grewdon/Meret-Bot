@@ -1,5 +1,81 @@
 {
   "version": 1,
-  "sources": {},
-  "channels": {}
+  "sources": {
+    "twitch": {
+      "seen": [],
+      "checkedAt": "2026-12-04T08:20:21.684Z"
+    },
+    "youtube": {
+      "seen": [
+        "yt:video:Y8OwK-GDDRo",
+        "yt:video:Ys8R51J2Afw",
+        "yt:video:sWK1mRQPilg",
+        "yt:video:7918FCVxO6c",
+        "yt:video:oHKFSvXSAeU",
+        "yt:video:M4qOWv0Md8E",
+        "yt:video:ahovPFvsmW4",
+        "yt:video:KupTW4ODN4A",
+        "yt:video:zgYRbV_qgbg",
+        "yt:video:ZSit9HfhC_U",
+        "yt:video:CE0HNIJveaM",
+        "yt:video:2QiCVcDkLUI",
+        "yt:video:vhPIcvrxH4g",
+        "yt:video:MQB8tp6u1W8",
+        "yt:video:dKJZK0EaN_8"
+      ],
+      "checkedAt": "2026-12-04T08:20:22.123Z"
+    },
+    "x": {
+      "seen": [
+        "https://x.com/DropEevee/status/2036984614406005215",
+        "https://x.com/DropEevee/status/1956095781108347252",
+        "https://x.com/hsrmarch7th/status/1881449645144207379",
+        "https://x.com/zerosewhip/status/1881173744296898742",
+        "https://x.com/timelycastorice/status/1880380602756788640",
+        "https://x.com/mynoobart1/status/1880274195483136020",
+        "https://x.com/mynoobart1/status/1880244896210252009",
+        "https://x.com/mynoobart1/status/1880244694518755385",
+        "https://x.com/mynoobart1/status/1880244436464189739",
+        "https://x.com/mynoobart1/status/1880244191273587166",
+        "https://x.com/Kalaam_Nozalys/status/1879139032355192848",
+        "https://x.com/Maletoh1/status/1877403794599797233",
+        "https://x.com/TamPokedex/status/1875811402021269713",
+        "https://x.com/Kalaam_Nozalys/status/1871656646247932401",
+        "https://x.com/HSRAnythingBot/status/1871043122483855807",
+        "https://x.com/MelodyNosurname/status/1854769711608688806",
+        "https://x.com/Pixel_Mixers/status/1854627771475259739",
+        "https://x.com/timelyzhezhi_/status/1851698675027771636",
+        "https://x.com/DropEevee/status/1845195237758779411",
+        "https://x.com/DropEevee/status/1843768307402596379",
+        "https://x.com/DropEevee/status/1842668843132702878",
+        "https://x.com/txt_goldensun/status/1836506828756431341",
+        "https://x.com/GodmasterBun/status/1801643714369974671",
+        "https://x.com/DropEevee/status/1794916260029042916",
+        "https://x.com/Grewdon_GG21/status/1718119189850845681",
+        "https://x.com/Grewdon_GG21/status/1713752221761110051",
+        "https://x.com/Grewdon_GG21/status/1703469067649335649",
+        "https://x.com/Grewdon_GG21/status/1701008413394952240",
+        "https://x.com/a_crowreo/status/1701006973230289331",
+        "https://x.com/Grewdon_GG21/status/1700886392296133077",
+        "https://x.com/Grewdon_GG21/status/1700766848864973275",
+        "https://x.com/Grewdon_GG21/status/1698446344828944564"
+      ],
+      "checkedAt": "2026-12-04T08:20:23.735Z"
+    },
+    "instagram": {
+      "seen": [
+        "https://www.instagram.com/p/CwvqM_ovXN8/"
+      ],
+      "checkedAt": "2026-12-04T08:20:24.437Z"
+    },
+    "bluesky": {
+      "seen": [
+        "at://did:plc:4qit4ydsfrt6yajnzbdrdf2r/app.bsky.feed.post/3lev6cmlwpk2o"
+      ],
+      "checkedAt": "2026-12-04T08:20:25.092Z"
+    }
+  },
+  "channels": {
+    "Grewdon_GG21": "UCay8Dju11pGX6IMRg6jlyfg"
+  }
 }
