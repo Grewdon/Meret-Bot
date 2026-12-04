@@ -66,7 +66,25 @@ export function buildTestMessage(config) {
 }
 
 export function resolveTarget(env = process.env) {
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  const channelId = env.DISCORD_CHANNEL_ID?.trim();
   const webhook = env.DISCORD_WEBHOOK_URL?.trim();
+
+  // Posting as the bot is the default; a webhook is only used when no bot is set up.
+  if (token && channelId) {
+    if (!/^\d{5,25}$/.test(channelId)) {
+      throw new Error(
+        "DISCORD_CHANNEL_ID must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).",
+      );
+    }
+    return { kind: "bot", token, url: `https://discord.com/api/v10/channels/${channelId}/messages` };
+  }
+  if (token && !channelId) {
+    throw new Error(
+      "DISCORD_BOT_TOKEN is set but DISCORD_CHANNEL_ID is missing; add the channel id of the channel the bot should post in.",
+    );
+  }
+
   if (webhook) {
     if (!/^https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\//.test(webhook)) {
       throw new Error(
@@ -76,19 +94,8 @@ export function resolveTarget(env = process.env) {
     return { kind: "webhook", url: webhook };
   }
 
-  const token = env.DISCORD_BOT_TOKEN?.trim();
-  const channelId = env.DISCORD_CHANNEL_ID?.trim();
-  if (token && channelId) {
-    if (!/^\d{5,25}$/.test(channelId)) {
-      throw new Error(
-        "DISCORD_CHANNEL_ID must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).",
-      );
-    }
-    return { kind: "bot", token, url: `https://discord.com/api/v10/channels/${channelId}/messages` };
-  }
-
   throw new Error(
-    "No Discord destination configured. Set DISCORD_WEBHOOK_URL, or DISCORD_BOT_TOKEN together with DISCORD_CHANNEL_ID.",
+    "No Discord destination configured. Set DISCORD_BOT_TOKEN together with DISCORD_CHANNEL_ID to post as the bot, or set DISCORD_WEBHOOK_URL.",
   );
 }
 
