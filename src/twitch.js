@@ -69,6 +69,8 @@ export async function fetchTwitchLive(logins, credentials) {
       title: truncate(stream.title || `${stream.user_name} is live`, 250),
       url: `https://twitch.tv/${stream.user_login}`,
       summary: details.join(" • "),
+      game: stream.game_name || null,
+      viewers,
       publishedAt: toIsoDate(stream.started_at),
       imageUrl: stream.thumbnail_url
         ? String(stream.thumbnail_url).replace("{width}", "640").replace("{height}", "360")
