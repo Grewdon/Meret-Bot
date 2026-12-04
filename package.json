@@ -8,6 +8,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "start": "node src/gateway.js",
     "poll": "node src/index.js",
     "dry": "node src/index.js --dry-run",
     "test-alert": "node src/index.js --test"
