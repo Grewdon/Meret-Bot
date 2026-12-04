@@ -93,10 +93,15 @@ export function buildLiveEndedMessage(source, live, { brand = "", endedAt = "" }
 }
 
 export function buildTestMessage(config) {
-  const lines = config.sources.map(
-    (source) =>
-      `• **${source.name}** — ${source.kind}${source.mentions?.length ? ` (pings ${source.mentions.join(" ")})` : ""}`,
-  );
+  const lines = [
+    ...config.sources.map(
+      (source) =>
+        `• **${source.name}** — ${source.kind}${source.mentions?.length ? ` (pings ${source.mentions.join(" ")})` : ""}`,
+    ),
+    ...(config.archipelago ?? []).map(
+      (room) => `• **${room.name}** — Archipelago room (${room.events.join(", ")})`,
+    ),
+  ];
   return {
     content: "✅ Social alerts are connected. New posts will show up here.",
     embeds: [
