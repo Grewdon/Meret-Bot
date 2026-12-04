@@ -56,6 +56,35 @@ To run one poll and exit instead — for example from an external scheduler:
 docker compose run --rm meret node src/index.js
 ```
 
+## Homedroid (Android phone)
+
+Homedroid deploys from git and hands the app a `$PORT`, which gateway mode is happy
+with: no Docker and no systemd needed. In Deployments → New deployment → *From Git*:
+
+| Field | Value |
+| --- | --- |
+| Repository URL | `https://github.com/Grewdon/Meret-Bot` |
+| Branch | `main` |
+| Runtime | **Bun** (or Node, if that runtime is 22+) |
+| Build command | *(leave empty — there are no dependencies)* |
+| Start command | `bun src/gateway.js` |
+| Port | any free port, for example `8090` |
+
+Set these as the deployment's environment variables: `DISCORD_BOT_TOKEN`,
+`DISCORD_CHANNEL_ID`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `INTERVAL=300`, and
+`STATE` pointing at persistent per-app storage outside the deploy folder — a redeploy
+builds into a fresh directory, so a `state.json` left there is lost.
+
+With `PORT` set the bot answers `GET /health` with JSON (`ok`, `connected`, `presence`,
+`checkRunning`, `lastCheck`, `uptimeSeconds`), so the host's health check sees a live
+app. That is the only thing it ever listens for; alerts go out over outbound
+connections only.
+
+Two phone notes: disable battery optimisation for Homedroid, or Android's Doze freezes
+the app and drops the gateway connection; and switch the GitHub Actions schedule off
+before the phone takes over, because the two keep separate state files and would each
+announce the same new post.
+
 ## systemd, bare metal
 
 Gateway mode, as a normal service that restarts itself:
