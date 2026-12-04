@@ -68,6 +68,10 @@ export async function loadConfig(file) {
       }
     }
 
+    const maxAgeDays = Number.isInteger(source.maxAgeDays) && source.maxAgeDays > 0
+      ? Math.min(source.maxAgeDays, 365)
+      : undefined;
+
     return {
       id,
       kind,
@@ -78,6 +82,7 @@ export async function loadConfig(file) {
       channel,
       color: Number.isInteger(source.color) ? source.color : undefined,
       maxPerRun,
+      maxAgeDays,
       announceOnFirstRun: source.announceOnFirstRun === true,
     };
   });
@@ -87,6 +92,9 @@ export async function loadConfig(file) {
     maxPerRun: Number.isInteger(parsed.maxPerRun) && parsed.maxPerRun > 0
       ? Math.min(parsed.maxPerRun, 10)
       : 5,
+    maxAgeDays: Number.isInteger(parsed.maxAgeDays) && parsed.maxAgeDays > 0
+      ? Math.min(parsed.maxAgeDays, 365)
+      : 0,
     sources: normalized,
   };
 }
