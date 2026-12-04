@@ -50,6 +50,13 @@ export async function loadConfig(file) {
       ? Math.min(source.maxPerRun, 10)
       : undefined;
 
+    const channel = String(source.channel ?? "").trim();
+    if (channel && !/^\d{5,25}$/.test(channel)) {
+      throw new Error(
+        `${where}.channel must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).`,
+      );
+    }
+
     return {
       id,
       kind,
@@ -57,6 +64,7 @@ export async function loadConfig(file) {
       handle,
       url: source.url ? String(source.url).trim() : "",
       mention: String(source.mention ?? "").trim(),
+      channel,
       color: Number.isInteger(source.color) ? source.color : undefined,
       maxPerRun,
       announceOnFirstRun: source.announceOnFirstRun === true,
