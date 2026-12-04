@@ -1,0 +1,323 @@
+#!/usr/bin/env node
+/**
+ * Keeps the bot connected to Discord's gateway all day, so it shows up in the server
+ * as an online/idle member instead of only existing as a REST token. Alerts still run
+ * on the same schedule, in this same process.
+ *
+ *   node src/gateway.js                 # presence + a feed check every INTERVAL seconds
+ *   INTERVAL=120 node src/gateway.js    # check more often
+ *
+ * Needs Node 22+ (for the built-in WebSocket) or Bun. Discord's gateway cannot be held
+ * open over plain HTTP, which is why the GitHub Actions copy can only poll.
+ */
+import { spawn } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { USER_AGENT, log, truncate, warn } from "./util.js";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const API = "https://discord.com/api/v10";
+
+// Discord closes with these when retrying is pointless (bad token, bad intents, etc).
+const FATAL_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
+
+const STATUSES = ["online", "idle", "dnd", "invisible"];
+
+const token = (process.env.DISCORD_BOT_TOKEN ?? "").trim();
+const interval = Math.max(60, Number.parseInt(process.env.INTERVAL ?? "300", 10) || 300);
+const skipChecks = process.env.SKIP_CHECKS === "1";
+
+/** Idle by default: the bot sits in the server quietly unless you ask for something else. */
+function presenceFromEnv() {
+  const wanted = (process.env.PRESENCE_STATUS ?? "idle").trim().toLowerCase();
+  const status = STATUSES.includes(wanted) ? wanted : "idle";
+  const name = (process.env.PRESENCE_ACTIVITY ?? "").trim();
+  const type = Number.parseInt(process.env.PRESENCE_ACTIVITY_TYPE ?? "0", 10);
+  return {
+    status,
+    since: null,
+    afk: status === "idle",
+    activities: name ? [{ name: name.slice(0, 128), type: Number.isInteger(type) ? type : 0 }] : [],
+  };
+}
+
+if (typeof WebSocket !== "function") {
+  console.error(
+    "error: this build of Node has no WebSocket support. Use Node 22+ or Bun for gateway mode;\n" +
+      "the polling entry point (src/index.js) still works on Node 20.",
+  );
+  process.exit(1);
+}
+
+let stopping = false;
+let sessionId = null;
+let resumeUrl = null;
+let seq = null;
+let socket = null;
+let child = null;
+let checkTimer = null;
+let checkRunning = false;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function discoverGateway() {
+  const response = await fetch(`${API}/gateway/bot`, {
+    headers: { authorization: `Bot ${token}`, "user-agent": USER_AGENT },
+    signal: AbortSignal.timeout(20000),
+  });
+  const body = await response.text();
+  if (!response.ok) {
+    throw new Error(`Discord refused the gateway lookup (HTTP ${response.status}): ${truncate(body, 300)}`);
+  }
+  const parsed = JSON.parse(body);
+  if (!parsed?.url) throw new Error("Discord did not return a gateway URL.");
+  const remaining = parsed.session_start_limit?.remaining;
+  if (Number.isInteger(remaining) && remaining < 2) {
+    warn(`only ${remaining} gateway session start(s) left today; restarts will be rate limited`);
+  }
+  return parsed.url;
+}
+
+function identifyPayload(presence) {
+  return {
+    op: 2,
+    d: {
+      token,
+      // Presence needs no intents at all: this bot only reads feeds, never message content.
+      intents: 0,
+      properties: { os: process.platform, browser: "meret", device: "meret" },
+      presence,
+    },
+  };
+}
+
+/** One connection attempt; resolves when the socket closes, with why it closed. */
+function session(url, presence) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`${url}/?v=10&encoding=json`);
+    let heartbeatTimer = null;
+    let acked = true;
+    let why = "";
+    let settled = false;
+
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(heartbeatTimer);
+      resolve(result);
+    };
+
+    const send = (payload) => {
+      if (ws.readyState === 1) ws.send(JSON.stringify(payload));
+    };
+
+    const beat = () => {
+      if (!acked) {
+        // Missed the previous ack: the connection is a zombie, start over.
+        why = "no heartbeat ack";
+        try {
+          ws.close(4000, "heartbeat timeout");
+        } catch {
+          // already closing
+        }
+        return;
+      }
+      acked = false;
+      send({ op: 1, d: seq });
+    };
+
+    ws.addEventListener("open", () => {
+      if (stopping) {
+        ws.close(1000, "shutting down");
+        return finish({ code: 1000, why: "stopped" });
+      }
+    });
+
+    ws.addEventListener("error", () => {
+      // A close event usually follows; the guard covers the case where it does not.
+      if (ws.readyState === 3) finish({ code: 0, why: "connection failed" });
+    });
+
+    ws.addEventListener("message", (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(typeof event.data === "string" ? event.data : "");
+      } catch {
+        return;
+      }
+      if (typeof payload.s === "number") seq = payload.s;
+
+      if (payload.op === 10) {
+        const ms = Math.max(500, payload.d?.heartbeat_interval ?? 41250);
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = setInterval(beat, ms);
+        // Small jitter so a burst of restarts doesn't sync up.
+        setTimeout(beat, Math.random() * ms);
+        if (sessionId && resumeUrl) {
+          send({ op: 6, d: { token, session_id: sessionId, seq } });
+        } else {
+          send(identifyPayload(presence));
+        }
+        return;
+      }
+
+      if (payload.op === 11) {
+        acked = true;
+        return;
+      }
+
+      if (payload.op === 1) {
+        beat();
+        return;
+      }
+
+      if (payload.op === 7) {
+        why = "server asked us to reconnect";
+        ws.close(4000, "reconnect");
+        return;
+      }
+
+      if (payload.op === 9) {
+        sessionId = null;
+        resumeUrl = null;
+        seq = null;
+        why = "session invalidated";
+        ws.close(4000, "new session");
+        return;
+      }
+
+      if (payload.op === 0) {
+        if (payload.t === "READY") {
+          sessionId = payload.d?.session_id ?? null;
+          resumeUrl = payload.d?.resume_gateway_url ?? null;
+          const name = payload.d?.user?.username ?? "the bot";
+          log(`connected as ${name}; presence is "${presence.status}"`);
+          acked = true;
+          // Re-assert presence so it survives reconnects.
+          send({ op: 3, d: presence });
+        } else if (payload.t === "RESUMED") {
+          log("reconnected to the same session");
+          acked = true;
+          send({ op: 3, d: presence });
+        }
+      }
+    });
+
+    ws.addEventListener("close", (event) => {
+      finish({ code: event.code, reason: event.reason, why: why || "closed" });
+    });
+
+    ws.addEventListener("open", () => {
+      socket = ws;
+    });
+
+    setTimeout(() => {
+      if (ws.readyState === 0) {
+        try {
+          ws.close(4000, "connect timeout");
+        } catch {
+          // ignore
+        }
+        reject(new Error("the gateway did not answer within 20s"));
+      }
+    }, 20000).unref?.();
+  });
+}
+
+function runCheck() {
+  if (stopping || checkRunning) return;
+  checkRunning = true;
+  // STATE is how the container points at its volume; pass it through so the check
+  // doesn't write a throwaway state.json next to the code.
+  const statePath = (process.env.STATE ?? "").trim();
+  const args = [path.join(ROOT, "src", "index.js"), ...(statePath ? ["--state", statePath] : [])];
+  child = spawn(process.execPath, args, { cwd: ROOT, stdio: "inherit" });
+  const started = Date.now();
+  child.on("error", (error) => {
+    checkRunning = false;
+    child = null;
+    warn(`could not start the check: ${error.message}`);
+  });
+  child.on("exit", (code) => {
+    checkRunning = false;
+    child = null;
+    const seconds = ((Date.now() - started) / 1000).toFixed(1);
+    if (code === 0) log(`check finished in ${seconds}s`);
+    else warn(`check exited with code ${code} after ${seconds}s; the next one will retry`);
+  });
+}
+
+async function main() {
+  if (!token) {
+    throw new Error(
+      "DISCORD_BOT_TOKEN is empty. Gateway mode connects as the bot, so it needs the token (see README.md).",
+    );
+  }
+
+  const presence = presenceFromEnv();
+  const gatewayUrl = (process.env.DISCORD_GATEWAY_URL ?? "").trim() || (await discoverGateway());
+  log(`gateway: ${gatewayUrl}`);
+
+  let backoff = 2000;
+  let attempt = 0;
+
+  while (!stopping) {
+    attempt += 1;
+    try {
+      const result = await session(gatewayUrl, presence);
+      if (stopping) break;
+      if (FATAL_CODES.has(result.code)) {
+        throw new Error(
+          `Discord closed the connection (${result.code}${result.reason ? `: ${result.reason}` : ""}); ` +
+            "that code means the token or the app setup is wrong, so retrying will not help.",
+        );
+      }
+      if (result.code === 1000) {
+        log("connection closed normally; reconnecting");
+      } else {
+        warn(
+          `connection dropped (${result.why}, code ${result.code}); reconnecting in ${Math.round(backoff / 1000)}s`,
+        );
+      }
+    } catch (error) {
+      if (stopping) break;
+      warn(`${error.message}; retrying in ${Math.round(backoff / 1000)}s`);
+    }
+
+    await sleep(backoff);
+    backoff = Math.min(backoff * 2, 60000);
+    if (sessionId) backoff = 2000; // resume is cheap, so try again quickly
+  }
+
+  log("stopped");
+}
+
+function shutdown(signal) {
+  if (stopping) return;
+  stopping = true;
+  log(`${signal} received; disconnecting`);
+  clearInterval(checkTimer);
+  if (child) child.kill("SIGTERM");
+  try {
+    socket?.close(1000, "shutting down");
+  } catch {
+    // already closed
+  }
+  setTimeout(() => process.exit(0), 500).unref();
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+if (!skipChecks) {
+  // Let presence go up first, then check straight away and on the interval.
+  setTimeout(runCheck, 5000);
+  checkTimer = setInterval(runCheck, interval * 1000);
+}
+
+main().catch((error) => {
+  console.error(`error: ${error.message}`);
+  process.exit(1);
+});
