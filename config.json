@@ -1,0 +1,30 @@
+{
+  "brand": "Your Name",
+  "maxPerRun": 5,
+  "sources": [
+    {
+      "id": "youtube",
+      "kind": "youtube",
+      "name": "YouTube",
+      "handle": "@yourchannel"
+    },
+    {
+      "id": "twitch",
+      "kind": "twitch",
+      "name": "Twitch",
+      "handle": "yourtwitchlogin"
+    },
+    {
+      "id": "bluesky",
+      "kind": "social",
+      "name": "Bluesky",
+      "url": "https://bsky.app/profile/yourhandle.bsky.social/rss"
+    },
+    {
+      "id": "mastodon",
+      "kind": "social",
+      "name": "Mastodon",
+      "url": "https://mastodon.social/@yourhandle.rss"
+    }
+  ]
+}

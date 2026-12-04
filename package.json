@@ -1,0 +1,15 @@
+{
+  "name": "social-alerts-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Posts Discord alerts when you publish a video, go live, or post to your socials.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "poll": "node src/index.js",
+    "dry": "node src/index.js --dry-run",
+    "test-alert": "node src/index.js --test"
+  }
+}

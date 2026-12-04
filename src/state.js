@@ -1,0 +1,41 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { warn } from "./util.js";
+
+const SEEN_LIMIT = 200;
+
+export function emptyState() {
+  return { version: 1, sources: {}, channels: {} };
+}
+
+export async function loadState(file) {
+  try {
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    return {
+      version: 1,
+      sources: parsed?.sources && typeof parsed.sources === "object" ? parsed.sources : {},
+      channels: parsed?.channels && typeof parsed.channels === "object" ? parsed.channels : {},
+    };
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      warn(`could not read ${file} (${error.message}); starting from empty state`);
+    }
+    return emptyState();
+  }
+}
+
+/** Keeps the most recent ids, newest first, without duplicates. */
+export function mergeSeen(fetchedIds, previous = []) {
+  const merged = [];
+  const seen = new Set();
+  for (const id of [...fetchedIds, ...previous]) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    merged.push(id);
+    if (merged.length >= SEEN_LIMIT) break;
+  }
+  return merged;
+}
+
+export async function saveState(file, state) {
+  await writeFile(file, `${JSON.stringify(state, null, 2)}\n`, "utf8");
+}
