@@ -13,14 +13,21 @@ export function styleFor(source) {
   return KIND_STYLE[source.kind] ?? KIND_STYLE.rss;
 }
 
-function allowedMentions(mention) {
-  if (!mention) return { parse: [] };
-  if (mention === "@everyone" || mention === "@here") return { parse: ["everyone"] };
-  const role = mention.match(/^<@&(\d+)>$/);
-  if (role) return { parse: [], roles: [role[1]] };
-  const user = mention.match(/^<@!?(\d+)>$/);
-  if (user) return { parse: [], users: [user[1]] };
-  return { parse: [] };
+function allowedMentions(mentions) {
+  const parse = [];
+  const roles = [];
+  const users = [];
+  for (const mention of mentions) {
+    if (mention === "@everyone" || mention === "@here") parse.push("everyone");
+    const role = mention.match(/^<@&(\d+)>$/);
+    if (role) roles.push(role[1]);
+    const user = mention.match(/^<@!?(\d+)>$/);
+    if (user) users.push(user[1]);
+  }
+  const allowed = { parse };
+  if (roles.length) allowed.roles = roles;
+  if (users.length) allowed.users = users;
+  return allowed;
 }
 
 export function buildMessage(source, items, { brand = "", overflow = 0 } = {}) {
@@ -38,13 +45,13 @@ export function buildMessage(source, items, { brand = "", overflow = 0 } = {}) {
   }));
 
   const content = [
-    source.mention,
+    ...(source.mentions ?? []),
     overflow > 0 ? `_and ${overflow} more new item${overflow === 1 ? "" : "s"}_` : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  const message = { embeds, allowed_mentions: allowedMentions(source.mention) };
+  const message = { embeds, allowed_mentions: allowedMentions(source.mentions ?? []) };
   if (content) message.content = content;
   return message;
 }
@@ -87,7 +94,8 @@ export function buildLiveEndedMessage(source, live, { brand = "", endedAt = "" }
 
 export function buildTestMessage(config) {
   const lines = config.sources.map(
-    (source) => `• **${source.name}** — ${source.kind}${source.mention ? ` (pings ${source.mention})` : ""}`,
+    (source) =>
+      `• **${source.name}** — ${source.kind}${source.mentions?.length ? ` (pings ${source.mentions.join(" ")})` : ""}`,
   );
   return {
     content: "✅ Social alerts are connected. New posts will show up here.",
