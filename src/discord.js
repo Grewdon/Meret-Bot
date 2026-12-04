@@ -7,6 +7,8 @@ const KIND_STYLE = {
   rss: { emoji: "📰", label: "New update", color: 0x8b98a5 },
 };
 
+const ENDED_COLOR = 0x6d6f78;
+
 export function styleFor(source) {
   return KIND_STYLE[source.kind] ?? KIND_STYLE.rss;
 }
@@ -47,6 +49,42 @@ export function buildMessage(source, items, { brand = "", overflow = 0 } = {}) {
   return message;
 }
 
+function formatDuration(startedAt, endedAt) {
+  const started = startedAt ? new Date(startedAt).getTime() : NaN;
+  if (!Number.isFinite(started)) return "";
+  const ended = endedAt ? new Date(endedAt).getTime() : Date.now();
+  if (!Number.isFinite(ended) || ended <= started) return "";
+  const minutes = Math.max(1, Math.round((ended - started) / 60000));
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+/** The card an active live message is edited into once the stream stops. */
+export function buildLiveEndedMessage(source, live, { brand = "", endedAt = "" } = {}) {
+  const style = styleFor(source);
+  const details = ["Stream ended", live.game || ""].filter(Boolean);
+  const duration = formatDuration(live.startedAt, endedAt || live.updatedAt);
+  if (duration) details.push(duration);
+
+  return {
+    embeds: [
+      {
+        author: { name: truncate(`${style.emoji} ${source.name}`, 256) },
+        title: truncate(live.title || "Stream ended", 256),
+        url: live.url || undefined,
+        description: truncate(details.join(" • "), 700),
+        color: source.color ?? ENDED_COLOR,
+        image: live.imageUrl ? { url: live.imageUrl } : undefined,
+        timestamp: live.startedAt || undefined,
+        footer: { text: truncate(["Stream ended", brand].filter(Boolean).join(" • "), 2048) },
+      },
+    ],
+    allowed_mentions: { parse: [] },
+  };
+}
+
 export function buildTestMessage(config) {
   const lines = config.sources.map(
     (source) => `• **${source.name}** — ${source.kind}${source.mention ? ` (pings ${source.mention})` : ""}`,
@@ -65,10 +103,26 @@ export function buildTestMessage(config) {
   };
 }
 
-export function resolveTarget(env = process.env) {
+/**
+ * Resolves the destination for one message. `channel` lets a source in config.json
+ * override DISCORD_CHANNEL_ID, so different feeds can post in different channels.
+ */
+export function resolveTarget(env = process.env, channel = "") {
   const token = env.DISCORD_BOT_TOKEN?.trim();
-  const channelId = env.DISCORD_CHANNEL_ID?.trim();
+  const override = String(channel ?? "").trim();
+  const channelId = override || env.DISCORD_CHANNEL_ID?.trim();
   const webhook = env.DISCORD_WEBHOOK_URL?.trim();
+
+  if (override && !token) {
+    throw new Error(
+      `A "channel" in config.json needs DISCORD_BOT_TOKEN; webhooks can only post to the channel they were created for.`,
+    );
+  }
+  if (override && !/^\d{5,25}$/.test(override)) {
+    throw new Error(
+      `"channel" in config.json must be the numeric channel id (Discord → right-click the channel → Copy Channel ID).`,
+    );
+  }
 
   // Posting as the bot is the default; a webhook is only used when no bot is set up.
   if (token && channelId) {
@@ -109,23 +163,23 @@ function retryAfterMs(body) {
   }
 }
 
-async function post(target, message) {
-  const url =
-    target.kind === "webhook"
-      ? `${target.url}${target.url.includes("?") ? "&" : "?"}wait=true`
-      : target.url;
+function headersFor(target) {
   const headers = { "content-type": "application/json", "user-agent": USER_AGENT };
   if (target.kind === "bot") headers.authorization = `Bot ${target.token}`;
+  return headers;
+}
 
+/** One request with the retry rules shared by posting and editing. */
+async function send(target, method, url, message) {
   let detail = "";
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     const response = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(message),
+      method,
+      headers: headersFor(target),
+      body: message === undefined ? undefined : JSON.stringify(message),
       signal: AbortSignal.timeout(20000),
     });
-    if (response.ok) return;
+    if (response.ok) return { ok: true, status: response.status, text: await response.text().catch(() => "") };
 
     detail = (await response.text().catch(() => "")) || response.statusText;
     if (response.status === 429 && attempt < 3) {
@@ -136,26 +190,62 @@ async function post(target, message) {
       await sleep(1000 * attempt);
       continue;
     }
-    throw new Error(`Discord rejected the message (HTTP ${response.status}): ${truncate(detail, 300)}`);
+    return { ok: false, status: response.status, text: detail };
   }
 
-  throw new Error(`Discord rejected the message: ${truncate(detail, 300) || "unknown error"}`);
+  return { ok: false, status: 0, text: detail };
 }
 
-export async function deliver(messages, { dryRun = false, gapMs = 800, env = process.env } = {}) {
-  if (!messages.length) return { sent: 0, target: null };
+export async function postMessage(message, { channel = "", env = process.env } = {}) {
+  const target = resolveTarget(env, channel);
+  const url =
+    target.kind === "webhook"
+      ? `${target.url}${target.url.includes("?") ? "&" : "?"}wait=true`
+      : target.url;
+  const result = await send(target, "POST", url, message);
+  if (!result.ok) {
+    throw new Error(`Discord rejected the message (HTTP ${result.status}): ${truncate(result.text, 300)}`);
+  }
+
+  let id = null;
+  try {
+    id = JSON.parse(result.text)?.id ?? null;
+  } catch {
+    id = null;
+  }
+  return { id, target: target.kind };
+}
+
+/**
+ * Edits a message the bot posted. Returns { missing: true } when the message is
+ * gone (deleted by hand, or the channel changed), so the caller can post again.
+ */
+export async function editMessage(reference, message, { channel = "", env = process.env } = {}) {
+  const target = resolveTarget(env, channel);
+  if (target.kind !== "bot") {
+    throw new Error("Editing a message needs DISCORD_BOT_TOKEN; a webhook cannot edit its own messages.");
+  }
+  const result = await send(target, "PATCH", `${target.url}/${reference.messageId}`, message);
+  if (result.ok) return { ok: true, missing: false };
+  if (result.status === 404 || result.status === 403) return { ok: false, missing: true };
+  throw new Error(`Discord rejected the edit (HTTP ${result.status}): ${truncate(result.text, 300)}`);
+}
+
+export async function deliver(messages, { dryRun = false, gapMs = 800, env = process.env, channel = "" } = {}) {
+  if (!messages.length) return { sent: 0, target: null, ids: [] };
 
   if (dryRun) {
     for (const message of messages) console.log(JSON.stringify(message, null, 2));
-    return { sent: 0, target: "dry-run" };
+    return { sent: 0, target: "dry-run", ids: [] };
   }
 
-  const target = resolveTarget(env);
-  let sent = 0;
+  const ids = [];
+  let target = null;
   for (const message of messages) {
-    await post(target, message);
-    sent += 1;
-    if (sent < messages.length) await sleep(gapMs);
+    const posted = await postMessage(message, { channel, env });
+    target = posted.target;
+    ids.push(posted.id);
+    if (ids.length < messages.length) await sleep(gapMs);
   }
-  return { sent, target: target.kind };
+  return { sent: ids.length, target, ids };
 }
