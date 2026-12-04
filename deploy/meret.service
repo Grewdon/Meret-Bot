@@ -1,0 +1,13 @@
+[Unit]
+Description=Meret social alerts check
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=meret
+WorkingDirectory=/opt/Meret-Bot
+EnvironmentFile=/opt/Meret-Bot/.env
+# flock keeps a manual run from overlapping the timer's run.
+ExecStart=/usr/bin/flock -w 600 /run/meret.lock /usr/bin/node src/index.js
+TimeoutStartSec=10min
