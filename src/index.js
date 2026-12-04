@@ -260,6 +260,21 @@ async function main() {
     const fresh = items.filter((item) => !known.has(item.id));
     const cap = source.maxPerRun ?? config.maxPerRun;
 
+    // Feeds re-shuffle their window, which can surface years-old posts as "unseen".
+    // Skip anything older than the age limit so old posts are recorded quietly.
+    const maxAgeDays = source.maxAgeDays ?? config.maxAgeDays;
+    const cutoff = maxAgeDays ? Date.now() - maxAgeDays * 86400000 : null;
+    const candidates = [];
+    let skipped = 0;
+    for (const item of fresh) {
+      const published = item.publishedAt ? Date.parse(item.publishedAt) : NaN;
+      if (cutoff && Number.isFinite(published) && published < cutoff) {
+        skipped += 1;
+        continue;
+      }
+      candidates.push(item);
+    }
+
     let toAnnounce = [];
     let overflow = 0;
 
@@ -268,10 +283,14 @@ async function main() {
       log(
         `[${source.id}] first run for this source: recorded ${items.length} existing item(s) without announcing`,
       );
-    } else if (fresh.length) {
-      toAnnounce = fresh.slice(0, cap);
-      overflow = fresh.length - toAnnounce.length;
-    } else {
+    } else if (skipped) {
+      log(`[${source.id}] skipped ${skipped} item(s) older than ${maxAgeDays} day(s)`);
+    }
+
+    if (candidates.length && (previous || source.announceOnFirstRun)) {
+      toAnnounce = candidates.slice(0, cap);
+      overflow = candidates.length - toAnnounce.length;
+    } else if (!candidates.length && !skipped) {
       quiet += 1;
       log(`[${source.id}] nothing new`);
     }
