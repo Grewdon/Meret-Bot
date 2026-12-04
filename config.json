@@ -1,6 +1,7 @@
 {
   "brand": "Grewdon",
   "maxPerRun": 5,
+  "maxAgeDays": 7,
   "sources": [
     {
       "id": "twitch",
