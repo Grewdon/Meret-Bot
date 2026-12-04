@@ -1,3 +1,5 @@
+import { decodeEntities } from "./xml.js";
+
 export const USER_AGENT =
   "social-alerts-bot/1.0 (+https://github.com; feed poller for Discord alerts)";
 
@@ -28,18 +30,11 @@ export function toIsoDate(value) {
 
 /** Strips HTML from feed descriptions and collapses whitespace. */
 export function plainText(value) {
-  return String(value ?? "")
+  const stripped = String(value ?? "")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<br\s*\/?>/gi, " ")
     .replace(/<\/p>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/\s+/g, " ")
-    .trim();
+    .replace(/<[^>]+>/g, " ");
+  return decodeEntities(stripped).replace(/\s+/g, " ").trim();
 }
