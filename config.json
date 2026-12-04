@@ -6,19 +6,22 @@
       "id": "twitch",
       "kind": "twitch",
       "name": "Twitch",
-      "handle": "grewdon_gg21"
+      "handle": "grewdon_gg21",
+      "mention": ["<@&632713087664914501>"]
     },
     {
       "id": "youtube",
       "kind": "youtube",
       "name": "YouTube",
-      "handle": "@Grewdon_GG21"
+      "handle": "@Grewdon_GG21",
+      "mention": ["<@&632713527257202691>"]
     },
     {
       "id": "x",
       "kind": "social",
       "name": "X",
-      "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml"
+      "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml",
+      "mention": ["<@&653323592364195859>"]
     },
     {
       "id": "instagram",
@@ -30,7 +33,8 @@
       "id": "bluesky",
       "kind": "social",
       "name": "Bluesky",
-      "url": "https://bsky.app/profile/grewdon.bsky.social/rss"
+      "url": "https://bsky.app/profile/grewdon.bsky.social/rss",
+      "mention": ["<@&1565240024323203112>"]
     }
   ]
 }
