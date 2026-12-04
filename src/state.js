@@ -1,4 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { warn } from "./util.js";
 
 const SEEN_LIMIT = 200;
@@ -37,5 +38,9 @@ export function mergeSeen(fetchedIds, previous = []) {
 }
 
 export async function saveState(file, state) {
+  // A state path on a fresh host (or volume) can name a directory that does not exist
+  // yet. Failing here would happen after posting, so the next run would announce the
+  // same items again; create the directory instead.
+  await mkdir(path.dirname(file), { recursive: true });
   await writeFile(file, `${JSON.stringify(state, null, 2)}\n`, "utf8");
 }
