@@ -57,13 +57,24 @@ export async function loadConfig(file) {
       );
     }
 
+    const rawMentions = Array.isArray(source.mention) ? source.mention : [source.mention ?? ""];
+    const mentions = rawMentions.map((value) => String(value ?? "").trim()).filter(Boolean);
+    for (const mention of mentions) {
+      if (mention === "@everyone" || mention === "@here") continue;
+      if (!/^<@&\d{5,25}>$/.test(mention) && !/^<@!?\d{5,25}>$/.test(mention)) {
+        throw new Error(
+          `${where}.mention must be "@everyone", "@here", "<@&ROLE_ID>" or "<@USER_ID>"; an array is allowed for several pings.`,
+        );
+      }
+    }
+
     return {
       id,
       kind,
       name: String(source.name ?? id).trim() || id,
       handle,
       url: source.url ? String(source.url).trim() : "",
-      mention: String(source.mention ?? "").trim(),
+      mentions,
       channel,
       color: Number.isInteger(source.color) ? source.color : undefined,
       maxPerRun,
