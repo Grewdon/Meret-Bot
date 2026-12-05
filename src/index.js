@@ -193,6 +193,15 @@ async function runArchipelago(rooms, { state, config, args, pending, failures })
   let seeded = 0;
 
   for (const room of rooms) {
+    // config.js rejects a room without a channel; this guard makes sure an older or
+    // hand-built config cannot silent-fall-back to the shared DISCORD_CHANNEL_ID.
+    if (!room.channel) {
+      const message = "has no \"channel\"; Archipelago rooms never post to DISCORD_CHANNEL_ID";
+      failures.push(`${room.id}: ${message}`);
+      warn(`[${room.id}] ${message}`);
+      continue;
+    }
+
     let snapshot;
     try {
       snapshot = await readRoom(room);
@@ -227,7 +236,7 @@ async function runArchipelago(rooms, { state, config, args, pending, failures })
     }
 
     try {
-      await deliver([message], { channel: room.channel || "" });
+      await deliver([message], { channel: room.channel });
       state.archipelago.rooms[room.id] = diff.state;
       posts += 1;
       log(`[${room.id}] posted an update (${describeEvents(diff.events)})`);

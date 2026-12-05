@@ -55,12 +55,22 @@ function roomOf(room, where) {
     throw new Error(`${where}.url ${error.message}`);
   }
 
+  // Rooms must name their channel: unlike a feed source, they never fall back to
+  // DISCORD_CHANNEL_ID, so multiworld traffic cannot land in the media channel by
+  // accident just because the room block forgot its "channel".
+  const channel = channelOf(room.channel, where);
+  if (!channel) {
+    throw new Error(
+      `${where} needs "channel": the id of the channel this room posts in. Archipelago rooms never post to DISCORD_CHANNEL_ID, so pick a channel explicitly.`,
+    );
+  }
+
   return {
     id,
     url: target.url,
     name: String(room.name ?? id).trim() || id,
     mentions: mentionsOf(room.mention, where),
-    channel: channelOf(room.channel, where),
+    channel,
     events: eventsOf(room.events, where),
   };
 }
