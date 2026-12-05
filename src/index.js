@@ -7,7 +7,7 @@ import { fetchTwitchLive, twitchCredentials } from "./twitch.js";
 import { buildLiveEndedMessage, buildMessage, buildTestMessage, deliver, editMessage } from "./discord.js";
 import { buildArchipelagoMessage, describeEvents, diffRoom, readRoom } from "./archipelago.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
-import { log, warn } from "./util.js";
+import { log, truncate, warn } from "./util.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -87,6 +87,8 @@ async function runTwitch(source, { state, config, twitch, args, pending }) {
   const writeState = (live) => {
     state.sources[source.id] = {
       ...(previous ?? {}),
+      failures: 0,
+      lastError: null,
       seen: mergeSeen(
         items.map((item) => item.id),
         previous?.seen ?? [],
@@ -250,6 +252,30 @@ async function runArchipelago(rooms, { state, config, args, pending, failures })
   return { posts, seeded };
 }
 
+/** The message posted when sources break, or when they come back. */
+function buildSourceAlert(config, broken, healed) {
+  const lines = [
+    ...broken.map(
+      ({ source, fails, error }) =>
+        `• **${source.name}** — ${fails} checks in a row failed${error ? `: ${truncate(error, 160)}` : ""}`,
+    ),
+    ...healed.map(({ source }) => `• **${source.name}** — reachable again`),
+  ];
+  return {
+    content: broken.length ? `⚠️ ${broken.length} source(s) need a look` : "✅ Sources recovered",
+    embeds: [
+      {
+        title: broken.length ? "Feeds are failing" : "A feed is back",
+        description: truncate(lines.join("\n"), 3800),
+        color: broken.length ? 0xfaa61a : 0x2ecc71,
+        timestamp: new Date().toISOString(),
+        footer: { text: truncate(config.brand || "social-alerts-bot", 2000) },
+      },
+    ],
+    allowed_mentions: { parse: [] },
+  };
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -410,7 +436,54 @@ async function main() {
     return;
   }
 
+  // Consecutive failures per source, so a bridge that died quietly is noticed on the
+  // third run instead of never. The counters live in state.json and survive restarts.
+  const failing = new Map();
+  for (const entry of failures) {
+    const split = entry.indexOf(":");
+    if (split > 0) failing.set(entry.slice(0, split), entry.slice(split + 1).trim());
+  }
+  for (const source of [...sources, ...rooms]) {
+    const entry = state.sources[source.id] ?? (state.sources[source.id] = {});
+    if (failing.has(source.id)) {
+      entry.failures = (entry.failures ?? 0) + 1;
+      entry.lastError = failing.get(source.id);
+    } else {
+      entry.failures = 0;
+      entry.lastError = null;
+    }
+  }
+
+  const brokenSources = [];
+  const healedSources = [];
+  for (const source of [...sources, ...rooms]) {
+    const entry = state.sources[source.id] ?? {};
+    const fails = entry.failures ?? 0;
+    if (fails >= config.alerts.after && !entry.alerted) {
+      brokenSources.push({ source, fails, error: entry.lastError ?? "" });
+      entry.alerted = true;
+    } else if (entry.alerted === true && fails === 0) {
+      healedSources.push({ source });
+      entry.alerted = false;
+    }
+  }
+
   await saveState(statePath, state);
+
+  // One message when something breaks and one when it comes back, not one per run.
+  if (config.alerts.channel && (brokenSources.length || healedSources.length)) {
+    try {
+      await deliver([buildSourceAlert(config, brokenSources, healedSources)], {
+        channel: config.alerts.channel,
+      });
+      log(
+        `alerted #${config.alerts.channel}: ${brokenSources.length} broken source(s), ${healedSources.length} recovered`,
+      );
+    } catch (error) {
+      warn(`could not post the source alert: ${error.message}`);
+    }
+  }
+
   log(
     `Done: ${announced} announced, ${ended} stream(s) marked ended, ${roomResult.posts} room update(s), ${seeded + roomResult.seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
   );

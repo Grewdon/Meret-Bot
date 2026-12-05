@@ -6,12 +6,10 @@
  *
  *   DISCORD_GUILD_ID=123 bun run moderate:setup --dry-run   # show what would change
  *   DISCORD_GUILD_ID=123 bun run moderate:setup --apply     # create/update them
+ *   DISCORD_GUILD_ID=123 bun run moderate:setup --check     # exit 1 if anything drifted
  *
  * Needs DISCORD_BOT_TOKEN with Manage Server in that guild (invite the bot with it).
  * Keywords come from config.json's moderation.blockedWords when that block exists.
- *
- * A guild that already has its own AutoMod rules keeps them: a trigger type an enabled
- * rule already covers is skipped, so this only fills the gaps.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -128,6 +126,36 @@ const covered = new Set(
     .filter((entry) => entry.enabled && !entry.name?.startsWith(`${PREFIX}: `))
     .map((entry) => entry.trigger_type),
 );
+
+// --check compares what is live with what this script wants and exits 1 on any drift,
+// so a rule toggled off in the Discord UI does not stay off unnoticed.
+if (process.argv.includes("--check")) {
+  const drift = [];
+  for (const entry of desired) {
+    const current = byName.get(entry.name);
+    if (!current) {
+      if (covered.has(entry.trigger_type)) {
+        console.log(`not ours (the server has its own ${TRIGGERS[entry.trigger_type]} rule): ${entry.name}`);
+        continue;
+      }
+      drift.push(`missing: ${entry.name}`);
+      continue;
+    }
+    if (current.enabled !== true) drift.push(`disabled: ${entry.name}`);
+    if (current.trigger_type !== entry.trigger_type) drift.push(`different trigger: ${entry.name}`);
+    const liveActions = JSON.stringify((current.actions ?? []).map((action) => action.type).sort());
+    const wantedActions = JSON.stringify(entry.actions.map((action) => action.type).sort());
+    if (liveActions !== wantedActions) drift.push(`different actions: ${entry.name}`);
+  }
+  if (drift.length) {
+    for (const line of drift) console.log(line);
+    console.log(`\n${drift.length} rule(s) drifted from config.json and this script.`);
+    console.log("Run moderate:setup --apply to put them back.");
+    process.exit(1);
+  }
+  console.log("all AutoMod rules match; nothing to do.");
+  process.exit(0);
+}
 
 if (!apply) {
   console.log("dry run: nothing was sent. Add --apply to create or update them.\n");
