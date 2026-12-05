@@ -1,10 +1,58 @@
+import { readFileSync } from "node:fs";
 import { USER_AGENT, toIsoDate, truncate } from "./util.js";
 
 let cachedToken = { value: null, expiresAt: 0 };
 
+/**
+ * Where the Twitch credentials come from. The environment is the usual home for them, but
+ * a file wins when it exists, for the same reason DISCORD_TOKEN_FILE wins over
+ * DISCORD_BOT_TOKEN: some hosts' env editors can read nothing back, so rotating one secret
+ * means retyping the whole list. A file needs no redeploy and no env edit at all.
+ *   TWITCH_CREDENTIALS_FILE defaults to /root/meret-twitch; set it to "" to disable.
+ */
+const CREDENTIALS_FILE = (process.env.TWITCH_CREDENTIALS_FILE ?? "/root/meret-twitch").trim();
+
+/**
+ * Reads the file as `TWITCH_CLIENT_ID=…` / `TWITCH_CLIENT_SECRET=…` lines, or as bare
+ * lines: one line is the new secret on its own, two are the client id then the secret.
+ * A missing file, or one with nothing usable in it, returns null so the env still applies.
+ */
+function credentialsFromFile(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  if (!lines.length) return null;
+
+  const values = {};
+  const bare = [];
+  for (const line of lines) {
+    const at = line.indexOf("=");
+    if (at > 0) {
+      const key = line.slice(0, at).trim().toUpperCase();
+      const value = line.slice(at + 1).trim().replace(/^["']|["']$/g, "");
+      if (value) values[key] = value;
+    } else if (at === -1) {
+      bare.push(line.replace(/^["']|["']$/g, ""));
+    }
+  }
+  // The common case is a file holding only the new secret, because only the secret
+  // changed: the client id then comes from the environment as before.
+  if (!values.TWITCH_CLIENT_ID && bare.length > 1) values.TWITCH_CLIENT_ID = bare[0];
+  if (!values.TWITCH_CLIENT_SECRET && bare.length) values.TWITCH_CLIENT_SECRET = bare.at(-1);
+  return values.TWITCH_CLIENT_ID || values.TWITCH_CLIENT_SECRET ? values : null;
+}
+
 export function twitchCredentials(env = process.env) {
-  const clientId = env.TWITCH_CLIENT_ID?.trim();
-  const clientSecret = env.TWITCH_CLIENT_SECRET?.trim();
+  const fromFile = (CREDENTIALS_FILE && credentialsFromFile(CREDENTIALS_FILE)) || {};
+  const clientId = fromFile.TWITCH_CLIENT_ID || env.TWITCH_CLIENT_ID?.trim();
+  const clientSecret = fromFile.TWITCH_CLIENT_SECRET || env.TWITCH_CLIENT_SECRET?.trim();
   return clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
