@@ -76,6 +76,20 @@ Set these as the deployment's environment variables: `DISCORD_BOT_TOKEN`,
 `STATE` pointing at persistent per-app storage outside the deploy folder — a redeploy
 builds into a fresh directory, so a `state.json` left there is lost.
 
+The Homedroid environment editor lists the saved key names but never their values, and
+saving with *Replace the variables* rewritten writes the whole list back — so changing
+one secret there means retyping everything. Both secrets have a file fallback that
+wins over the environment and needs no redeploy:
+
+| File | Holds | Default path |
+| --- | --- | --- |
+| `DISCORD_TOKEN_FILE` | the bot token on its own | `/root/meret-token` |
+| `TWITCH_CREDENTIALS_FILE` | the client secret on its own, or `KEY=value` lines for both | `/root/meret-twitch` |
+
+Rotating the Twitch secret therefore becomes `printf '%s\n' 'new-secret' >
+/root/meret-twitch`, and the next check picks it up. Set either variable to an empty
+string to turn its file off, and keep both files `chmod 600`.
+
 With `PORT` set the bot answers `GET /health` with JSON: `ok`, `state` (`starting`,
 `connecting`, `connected` or `error`), `lastError`, `connected`, `presence`,
 `checkRunning`, `lastCheck`, `moderation` (the action it takes on a flagged message, `null`

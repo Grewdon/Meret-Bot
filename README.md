@@ -159,6 +159,25 @@ working. A secret that Twitch no longer accepts shows up as `HTTP 403` from the 
 endpoint: click **New Secret** and replace `TWITCH_CLIENT_SECRET`, then unpark the
 source by removing its `"enabled": false`.
 
+#### Rotating the secret without editing the environment
+
+Some hosts' environment editors cannot show a saved value, so changing one secret
+there means retyping the whole list. A file wins over the environment instead, exactly
+as `DISCORD_TOKEN_FILE` wins over `DISCORD_BOT_TOKEN`: write the new value to
+`/root/meret-twitch` (or wherever `TWITCH_CREDENTIALS_FILE` points), and the next check
+uses it — no redeploy, no environment edit.
+
+```bash
+printf '%s\n' 'the-new-secret' > /root/meret-twitch
+chmod 600 /root/meret-twitch
+```
+
+The file may hold `TWITCH_CLIENT_ID=…` and `TWITCH_CLIENT_SECRET=…` lines, two bare
+lines (client id, then secret), or just the secret on its own — the usual case, since
+only the secret changed. Blank lines and `#` comments are ignored, a missing or empty
+file falls back to the environment, and `TWITCH_CREDENTIALS_FILE=""` turns the file
+off entirely. The file is read on every check, so a rotation needs no restart.
+
 ### Live messages
 
 A Twitch source keeps **one message per stream**. The run that finds you live posts
