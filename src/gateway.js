@@ -17,6 +17,8 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT, log, truncate, warn } from "./util.js";
+import { loadConfig } from "./config.js";
+import { FloodTracker, checkMessage } from "./moderation.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://discord.com/api/v10";
@@ -25,6 +27,15 @@ const API = "https://discord.com/api/v10";
 const FATAL_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 
 const STATUSES = ["online", "idle", "dnd", "invisible"];
+
+// Presence needs no intents at all. Moderation has to read messages, and
+// MESSAGE_CONTENT is privileged: it only works when it is enabled in the Developer
+// Portal. Both stay 0 while moderation is off, so nothing about chatting is read.
+const GUILD_MESSAGES_INTENT = 1 << 9;
+const MESSAGE_CONTENT_INTENT = 1 << 15;
+let intents = 0;
+let moderation = null;
+let flood = null;
 
 /**
  * Where the bot token comes from: a file wins over the environment, because some hosts'
@@ -159,8 +170,9 @@ function identifyPayload(presence) {
     op: 2,
     d: {
       token,
-      // Presence needs no intents at all: this bot only reads feeds, never message content.
-      intents: 0,
+      // Presence needs no intents at all: this bot only reads feeds. Moderation adds
+      // the message intents (see loadModeration).
+      intents,
       properties: { os: process.platform, browser: "meret", device: "meret" },
       presence,
     },
@@ -262,6 +274,11 @@ function session(url, presence) {
         return;
       }
 
+      if (payload.op === 0 && payload.t === "MESSAGE_CREATE") {
+        void handleMessage(payload.d);
+        return;
+      }
+
       if (payload.op === 0) {
         if (payload.t === "READY") {
           sessionId = payload.d?.session_id ?? null;
@@ -302,6 +319,110 @@ function session(url, presence) {
       }
     }, 20000).unref?.();
   });
+}
+
+/** One authenticated request to Discord's REST API; throws with the body on failure. */
+async function discordRequest(pathname, init = {}) {
+  const response = await fetch(`${API}${pathname}`, {
+    ...init,
+    headers: {
+      authorization: `Bot ${token}`,
+      "user-agent": USER_AGENT,
+      "content-type": "application/json",
+      ...(init.headers ?? {}),
+    },
+    signal: init.signal ?? AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(`${init.method ?? "GET"} ${pathname} → HTTP ${response.status}: ${truncate(detail, 200)}`);
+  }
+  return response;
+}
+
+/** Deletes a flagged message, maybe times the member out, and reports it. */
+async function punish(message, verdict) {
+  const channelId = message.channel_id;
+  const guildId = message.guild_id;
+  const userId = message.author?.id;
+
+  try {
+    await discordRequest(`/channels/${channelId}/messages/${message.id}`, { method: "DELETE" });
+  } catch (error) {
+    warn(`[mod] could not delete a message: ${error.message}`);
+  }
+
+  if (moderation.action === "timeout" && guildId && userId) {
+    const until = new Date(Date.now() + moderation.timeoutMinutes * 60000).toISOString();
+    try {
+      await discordRequest(`/guilds/${guildId}/members/${userId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ communication_disabled_until: until }),
+      });
+    } catch (error) {
+      warn(`[mod] could not time out ${userId}: ${error.message}`);
+    }
+  }
+
+  log(`[mod] ${verdict.rule}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})`);
+
+  if (!moderation.logChannel) return;
+  const embed = {
+    author: { name: `🛡️ ${verdict.rule}` },
+    description: truncate(message.content ?? "", 700) || "(no text)",
+    color: 0xed4245,
+    fields: [
+      { name: "Member", value: `<@${userId}>`, inline: true },
+      { name: "Channel", value: `<#${channelId}>`, inline: true },
+      { name: "Why", value: truncate(verdict.reason, 200), inline: true },
+    ],
+    timestamp: new Date().toISOString(),
+    footer: {
+      text: `Meret moderation${moderation.action === "timeout" ? ` • timed out ${moderation.timeoutMinutes}m` : ""}`,
+    },
+  };
+  try {
+    await discordRequest(`/channels/${moderation.logChannel}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+    });
+  } catch (error) {
+    warn(`[mod] could not post to the log channel: ${error.message}`);
+  }
+}
+
+async function handleMessage(message) {
+  if (!moderation || !message) return;
+  try {
+    const verdict = checkMessage(message, moderation, flood);
+    if (verdict) await punish(message, verdict);
+  } catch (error) {
+    warn(`[mod] ${error.message}`);
+  }
+}
+
+/**
+ * Turns live moderation on when config.json has a moderation block. Failing to read
+ * the config only turns moderation off: the alerts keep working either way.
+ */
+async function loadModeration() {
+  if ((process.env.MODERATION ?? "").trim() === "0") return;
+  const file = (process.env.CONFIG ?? "").trim() || path.join(ROOT, "config.json");
+  let config;
+  try {
+    config = await loadConfig(file);
+  } catch (error) {
+    warn(`moderation is off: ${error.message}`);
+    return;
+  }
+  if (!config.moderation?.enabled) return;
+  moderation = config.moderation;
+  intents = GUILD_MESSAGES_INTENT | MESSAGE_CONTENT_INTENT;
+  flood = new FloodTracker(moderation.spam);
+  log(
+    `moderation on (${moderation.action}${moderation.action === "timeout" ? ` ${moderation.timeoutMinutes}m` : ""}); ` +
+      "messages are read, so the Message Content intent must be enabled in the Developer Portal",
+  );
 }
 
 function runCheck() {
@@ -367,6 +488,8 @@ async function main() {
   const port = Number.parseInt(process.env.PORT ?? "", 10);
   if (Number.isInteger(port) && port > 0) startHealthServer(port);
 
+  await loadModeration();
+
   const presence = presenceFromEnv();
   let backoff = 2000;
 
@@ -388,7 +511,9 @@ async function main() {
       if (FATAL_CODES.has(result.code)) {
         const fatal = new Error(
           `Discord closed the connection (${result.code}${result.reason ? `: ${result.reason}` : ""}); ` +
-            "the token or the app setup is wrong, so reconnecting will not help until it is fixed.",
+            (result.code === 4014
+              ? "enable the Message Content intent (Developer Portal → your app → Bot → Privileged Gateway Intents), or set MODERATION=0."
+              : "the token or the app setup is wrong, so reconnecting will not help until it is fixed."),
         );
         fatal.fatal = true;
         throw fatal;

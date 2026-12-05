@@ -75,6 +75,80 @@ function roomOf(room, where) {
   };
 }
 
+const MODERATION_ACTIONS = ["delete", "timeout"];
+
+function idsOf(value, where) {
+  const raw = Array.isArray(value) ? value : [value ?? ""];
+  return raw
+    .map((entry) => String(entry ?? "").trim())
+    .filter(Boolean)
+    .map((id) => {
+      if (!/^\d{5,25}$/.test(id)) throw new Error(`${where} must contain numeric ids only.`);
+      return id;
+    });
+}
+
+/**
+ * The optional "moderation" block: the rules the gateway applies to each message.
+ * Returns null when the block is absent, which leaves the bot reading nothing.
+ */
+function moderationOf(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("moderation must be an object.");
+
+  const words = (Array.isArray(raw.blockedWords) ? raw.blockedWords : [])
+    .map((word) => String(word ?? "").trim().toLowerCase())
+    .filter(Boolean);
+  if (words.length > 200) throw new Error("moderation.blockedWords can have at most 200 entries.");
+  for (const word of words) {
+    if (word.length > 60) {
+      throw new Error(`moderation.blockedWords has an entry longer than 60 characters: "${word.slice(0, 20)}…".`);
+    }
+  }
+
+  const patterns = [];
+  for (const [index, entry] of (Array.isArray(raw.regex) ? raw.regex : []).entries()) {
+    const source = String(entry ?? "").trim();
+    if (!source) continue;
+    try {
+      // Kept without the g flag: a stateful lastIndex would make .test() skip matches.
+      patterns.push({ source, regex: new RegExp(source, "i") });
+    } catch (error) {
+      throw new Error(`moderation.regex[${index}] is not a valid pattern: ${error.message}`);
+    }
+  }
+
+  const action = String(raw.action ?? "delete").trim().toLowerCase();
+  if (!MODERATION_ACTIONS.includes(action)) {
+    throw new Error(`moderation.action must be one of: ${MODERATION_ACTIONS.join(", ")}.`);
+  }
+
+  const number = (value, fallback, min, max) =>
+    Number.isFinite(Number(value)) ? Math.min(Math.max(Math.round(Number(value)), min), max) : fallback;
+
+  const spam = raw.spam && typeof raw.spam === "object" ? raw.spam : {};
+
+  return {
+    enabled: raw.enabled !== false,
+    logChannel: channelOf(raw.logChannel, "moderation"),
+    action,
+    timeoutMinutes: number(raw.timeoutMinutes, 10, 1, 10080),
+    blockInvites: raw.blockInvites !== false,
+    blockedWords: words,
+    regex: patterns,
+    maxMentions: number(raw.maxMentions, 6, 1, 50),
+    maxCapsPercent: number(raw.maxCapsPercent, 70, 50, 100),
+    maxCapsLength: number(raw.maxCapsLength, 12, 4, 200),
+    maxEmoji: number(raw.maxEmoji, 12, 1, 50),
+    spam: {
+      repeatCount: number(spam.repeatCount, 4, 2, 20),
+      windowSeconds: number(spam.windowSeconds, 20, 5, 600),
+    },
+    exemptUsers: idsOf(raw.exemptUsers, "moderation.exemptUsers"),
+    exemptChannels: idsOf(raw.exemptChannels, "moderation.exemptChannels"),
+  };
+}
+
 export async function loadConfig(file) {
   let raw;
   try {
@@ -154,6 +228,8 @@ export async function loadConfig(file) {
     return roomOf(room, where);
   });
 
+  const moderation = moderationOf(parsed.moderation);
+
   return {
     brand: String(parsed.brand ?? "").trim(),
     maxPerRun: Number.isInteger(parsed.maxPerRun) && parsed.maxPerRun > 0
@@ -164,5 +240,6 @@ export async function loadConfig(file) {
       : 0,
     sources: normalized,
     archipelago: normalizedRooms,
+    moderation,
   };
 }
