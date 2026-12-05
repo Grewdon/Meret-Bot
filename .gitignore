@@ -1,6 +1,4 @@
 node_modules/
-# Archipelago mode's companion binary, Archipelago install and database
-.ast/
 .env
 *.log
 .DS_Store
