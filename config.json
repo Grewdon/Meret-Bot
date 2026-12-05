@@ -1,14 +1,14 @@
 {
   "brand": "Grewdon",
   "maxPerRun": 5,
-  "maxAgeDays": 7,
   "moderation": {
-    "enabled": false,
-    "logChannel": "",
+    "enabled": true,
+    "logChannel": "1565093628869607504",
     "action": "delete",
     "blockInvites": true,
     "blockedWords": [],
-    "maxMentions": 6
+    "maxMentions": 6,
+    "maxEmoji": 12
   },
   "sources": [
     {

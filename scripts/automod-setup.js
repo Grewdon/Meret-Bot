@@ -9,6 +9,9 @@
  *
  * Needs DISCORD_BOT_TOKEN with Manage Server in that guild (invite the bot with it).
  * Keywords come from config.json's moderation.blockedWords when that block exists.
+ *
+ * A guild that already has its own AutoMod rules keeps them: a trigger type an enabled
+ * rule already covers is skipped, so this only fills the gaps.
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -100,15 +103,11 @@ function desiredRules(words) {
   return rules;
 }
 
+const TRIGGERS = { 1: "keyword", 3: "spam", 4: "keyword preset", 5: "mention spam" };
+
 const words = await blockedWords();
 const desired = desiredRules(words);
 console.log(`${desired.length} rules for guild ${guildId}${words.length ? ` (${words.length} keywords)` : ""}`);
-
-if (!apply) {
-  console.log("dry run: nothing was sent. Add --apply to create or update them.\n");
-  for (const entry of desired) console.log(JSON.stringify(entry, null, 2));
-  process.exit(0);
-}
 
 let existing;
 try {
@@ -122,8 +121,32 @@ try {
 
 const byName = new Map((existing ?? []).filter((entry) => entry.name?.startsWith(`${PREFIX}: `)).map((entry) => [entry.name, entry]));
 
+// Rules the server already has, by someone else and switched on: the page has its own
+// anti-spam, so adding a second rule for the same trigger would only double-punish.
+const covered = new Set(
+  (existing ?? [])
+    .filter((entry) => entry.enabled && !entry.name?.startsWith(`${PREFIX}: `))
+    .map((entry) => entry.trigger_type),
+);
+
+if (!apply) {
+  console.log("dry run: nothing was sent. Add --apply to create or update them.\n");
+  for (const entry of desired) {
+    if (covered.has(entry.trigger_type) && !byName.has(entry.name)) {
+      console.log(`(skipped ${entry.name}: the server already has an enabled ${TRIGGERS[entry.trigger_type]} rule)`);
+      continue;
+    }
+    console.log(JSON.stringify(entry, null, 2));
+  }
+  process.exit(0);
+}
+
 for (const entry of desired) {
   const current = byName.get(entry.name);
+  if (!current && covered.has(entry.trigger_type)) {
+    console.log(`kept the server's own ${TRIGGERS[entry.trigger_type]} rule; not adding ${entry.name}`);
+    continue;
+  }
   try {
     if (current) {
       await api(`/guilds/${guildId}/auto-moderation/rules/${current.id}`, {
