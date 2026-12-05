@@ -207,6 +207,74 @@ If you would rather use a webhook (*Server Settings → Integrations → Webhook
 `DISCORD_WEBHOOK_URL` and leave the bot secrets unset. A configured bot wins over a
 webhook, so remove `DISCORD_BOT_TOKEN` if you want to switch back to a webhook.
 
+## Moderation
+
+Two independent halves, both off until you turn them on.
+
+### AutoMod rules (Discord enforces them)
+
+Spam, invite links, keyword lists, keyword presets and mention floods, created once and
+enforced by Discord itself. No gateway connection, no messages read, and it keeps
+working while the machine running Meret is asleep.
+
+```bash
+DISCORD_GUILD_ID=123456789012345678 bun run moderate:setup --dry-run   # show the rules
+DISCORD_GUILD_ID=123456789012345678 bun run moderate:setup --apply     # create or update them
+```
+
+The rules are named `Meret: …`, so re-running the command updates them in place rather
+than adding duplicates. The bot needs **Manage Server** in that guild (re-invite it with
+*Manage Server* ticked). Keywords come from `moderation.blockedWords` in `config.json`.
+
+### Live filtering (Meret reads each message)
+
+Deletes a flagged message and, optionally, times the member out. Add a `moderation`
+block to `config.json` (there is a disabled one there already, ready to fill in):
+
+```json
+"moderation": {
+  "enabled": true,
+  "logChannel": "123456789012345678",
+  "action": "timeout",
+  "timeoutMinutes": 10,
+  "blockInvites": true,
+  "blockedWords": ["badword"],
+  "regex": ["https?://\\S*\\bscam\\b"],
+  "maxMentions": 6,
+  "maxCapsPercent": 70,
+  "maxEmoji": 12,
+  "spam": { "repeatCount": 4, "windowSeconds": 20 },
+  "exemptUsers": ["123456789012345678"],
+  "exemptChannels": ["123456789012345678"]
+}
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `true` when the block exists | Turn the block back off without deleting it. `MODERATION=0` does the same from the environment. |
+| `logChannel` | *(none)* | Channel that gets one embed per action. Leave empty to only log. |
+| `action` | `delete` | `delete` or `timeout` (delete plus `timeoutMinutes`, 1–10080). |
+| `blockInvites` | `true` | Delete `discord.gg/…` and `discord.com/invite/…` links. |
+| `blockedWords` | `[]` | Case-insensitive substrings. Also used by `moderate:setup`. |
+| `regex` | `[]` | Extra patterns, matched case-insensitively. |
+| `maxMentions` | `6` | User and role mentions allowed in one message. |
+| `maxCapsPercent` / `maxCapsLength` | `70` / `12` | Shouting, once the message has at least that many letters. |
+| `maxEmoji` | `12` | Unicode and custom emoji combined. |
+| `spam` | `4` per `20s` | The same message that many times in that window. |
+| `exemptUsers` / `exemptChannels` | `[]` | Numeric ids never touched (moderators, bot-log channels). |
+
+Live filtering needs three things the alerts never did:
+
+1. **The Message Content intent**: Developer Portal → your app → *Bot* → *Privileged
+   Gateway Intents* → enable it. Without it Discord closes the connection with 4014 and
+   says so in the log (and `/health` shows the same error).
+2. **Permissions**: *Manage Messages* to delete, *Moderate Members* to time out, and
+   *Send Messages* where it posts the log.
+3. **A running process**: it only reads messages while Meret's gateway is up, so a
+   phone that Doze puts to sleep moderates nothing. The AutoMod rules above cover that.
+
+Bots are never touched, so Meret's own alerts and other bots' messages pass through.
+
 ## Running it locally
 
 Node 20+ or Bun is enough — there is nothing to install.

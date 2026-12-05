@@ -27,9 +27,9 @@ reconnect, so the status survives network blips:
 | `PRESENCE_ACTIVITY_TYPE` | `0` | `0` playing, `1` streaming, `2` listening, `3` watching, `5` competing. |
 
 An unrecognised status falls back to `idle`. Presence needs no privileged intents:
-the bot identifies with `intents: 0`, because it never reads message content.
-A bot's status only shows to other people in shared servers, and Discord renders
-the bot's own status to itself as online regardless.
+with moderation off the bot identifies with `intents: 0`, because it never reads
+message content. A bot's status only shows to other people in shared servers, and
+Discord renders the bot's own status to itself as online regardless.
 
 ## Docker
 
@@ -88,6 +88,10 @@ Two phone notes: disable battery optimisation for Homedroid, or Android's Doze f
 the app and drops the gateway connection; and switch the GitHub Actions schedule off
 before the phone takes over, because the two keep separate state files and would each
 announce the same new post.
+
+If you use live moderation, remember that it only runs while this process is up: when
+Doze freezes the app, nothing is read or deleted. The AutoMod rules from
+`bun run moderate:setup` are enforced by Discord, so they keep working through it.
 
 ## systemd, bare metal
 
