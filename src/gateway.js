@@ -16,7 +16,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { USER_AGENT, log, truncate, warn } from "./util.js";
+import { USER_AGENT, humanDuration, log, truncate, warn } from "./util.js";
 import { loadConfig } from "./config.js";
 import { FloodTracker, checkMessage } from "./moderation.js";
 import { STAFF_REFRESH_MS, createStaffWatch } from "./staff.js";
@@ -465,7 +465,7 @@ async function punish(message, verdict, { edit = false } = {}) {
   const headline = shadow ? `would remove: ${verdict.rule}` : verdict.rule;
   log(
     `[mod] ${headline}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})` +
-      (timeoutMinutes ? `; timed out ${timeoutMinutes}m` : ""),
+      (timeoutMinutes ? `; timed out ${humanDuration(timeoutMinutes)}` : ""),
   );
 
   // Tell the member why, when the server asks for it. Closed DMs are normal, not a fault.
@@ -492,7 +492,7 @@ async function punish(message, verdict, { edit = false } = {}) {
       text:
         "Meret moderation" +
         (shadow ? " • shadow: nothing was deleted" : "") +
-        (timeoutMinutes ? ` • timed out ${timeoutMinutes}m` : "") +
+        (timeoutMinutes ? ` • timed out ${humanDuration(timeoutMinutes)}` : "") +
         (edit ? " • edited message" : ""),
     },
   };
@@ -516,7 +516,7 @@ async function dmOffender(userId, verdict, timeoutMinutes) {
   if (!dm?.id) throw new Error("Discord did not return a DM channel");
   const lines = [
     `Your message was removed in the server: ${verdict.reason}.`,
-    timeoutMinutes ? `You are timed out for ${timeoutMinutes} minute(s).` : "",
+    timeoutMinutes ? `You are timed out for ${humanDuration(timeoutMinutes)}.` : "",
     "If you think this is a mistake, ask a moderator.",
   ].filter(Boolean);
   await discordRequest(`/channels/${dm.id}/messages`, {
@@ -591,8 +591,15 @@ async function loadModeration() {
         tenureHours: moderation.raid.tenureHours,
       })
     : null;
+  // Say what will actually happen: with escalation on, "delete" still times people out.
+  const mode = moderation.action === "timeout"
+    ? `timeout ${humanDuration(moderation.timeoutMinutes)}`
+    : moderation.action;
+  const ladder = moderation.escalation.enabled
+    ? `, escalating ${moderation.escalation.steps.map((minutes) => humanDuration(minutes)).join(" → ")}`
+    : "";
   log(
-    `moderation on (${moderation.action}${moderation.action === "timeout" ? ` ${moderation.timeoutMinutes}m` : ""}); ` +
+    `moderation on (${mode}${ladder}); ` +
       "messages are read, so the Message Content intent must be enabled in the Developer Portal",
   );
 
@@ -656,6 +663,7 @@ function startHealthServer(port) {
       checkRunning,
       lastCheck,
       moderation: moderation ? moderation.action : null,
+      escalation: moderation?.escalation?.enabled ? moderation.escalation.steps : null,
       staff: staff ? staff.snapshot() : null,
       heartbeat: heartbeat ? "on" : null,
       token: tokenShape(),

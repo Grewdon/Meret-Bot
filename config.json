@@ -12,6 +12,10 @@
     "maxMentions": 6,
     "maxEmoji": 12,
     "dmOffender": true,
+    "escalation": {
+      "steps": [5, 30, 120, 1440],
+      "resetHours": 168
+    },
     "raid": {
       "enabled": true
     }
