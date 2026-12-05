@@ -75,7 +75,7 @@ function roomOf(room, where) {
   };
 }
 
-const MODERATION_ACTIONS = ["delete", "timeout"];
+const MODERATION_ACTIONS = ["delete", "timeout", "shadow"];
 
 function idsOf(value, where) {
   const raw = Array.isArray(value) ? value : [value ?? ""];
@@ -127,6 +127,14 @@ function moderationOf(raw) {
     Number.isFinite(Number(value)) ? Math.min(Math.max(Math.round(Number(value)), min), max) : fallback;
 
   const spam = raw.spam && typeof raw.spam === "object" ? raw.spam : {};
+  // Escalation only turns on when it has steps to escalate through; each is minutes.
+  const escalation = raw.escalation && typeof raw.escalation === "object" ? raw.escalation : null;
+  const steps = (Array.isArray(escalation?.steps) ? escalation.steps : [])
+    .map((minutes) => Number(minutes))
+    .filter((minutes) => Number.isFinite(minutes) && minutes > 0)
+    .slice(0, 5)
+    .map((minutes) => Math.min(Math.max(Math.round(minutes), 1), 10080));
+  const raid = raw.raid && typeof raw.raid === "object" ? raw.raid : {};
 
   return {
     enabled: raw.enabled !== false,
@@ -143,6 +151,18 @@ function moderationOf(raw) {
     spam: {
       repeatCount: number(spam.repeatCount, 4, 2, 20),
       windowSeconds: number(spam.windowSeconds, 20, 5, 600),
+    },
+    dmOffender: raw.dmOffender === true,
+    escalation: {
+      enabled: steps.length > 0 && escalation?.enabled !== false,
+      steps,
+      resetHours: number(escalation?.resetHours, 24, 1, 8760),
+    },
+    raid: {
+      enabled: raid.enabled === true,
+      members: number(raid.members, 5, 2, 50),
+      windowSeconds: number(raid.windowSeconds, 60, 10, 600),
+      tenureHours: number(raid.tenureHours, 24, 1, 720),
     },
     exemptUsers: idsOf(raw.exemptUsers, "moderation.exemptUsers"),
     exemptRoles: idsOf(raw.exemptRoles, "moderation.exemptRoles"),
@@ -230,6 +250,8 @@ export async function loadConfig(file) {
   });
 
   const moderation = moderationOf(parsed.moderation);
+  const heartbeat = parsed.heartbeat && typeof parsed.heartbeat === "object" ? parsed.heartbeat : {};
+  const alerts = parsed.alerts && typeof parsed.alerts === "object" ? parsed.alerts : {};
 
   return {
     brand: String(parsed.brand ?? "").trim(),
@@ -242,5 +264,17 @@ export async function loadConfig(file) {
     sources: normalized,
     archipelago: normalizedRooms,
     moderation,
+    heartbeat: {
+      channel: channelOf(heartbeat.channel, "heartbeat"),
+      hours: Number.isFinite(Number(heartbeat.hours))
+        ? Math.min(Math.max(Math.round(Number(heartbeat.hours)), 1), 168)
+        : 12,
+    },
+    alerts: {
+      channel: channelOf(alerts.channel, "alerts"),
+      after: Number.isFinite(Number(alerts.after))
+        ? Math.min(Math.max(Math.round(Number(alerts.after)), 1), 50)
+        : 3,
+    },
   };
 }

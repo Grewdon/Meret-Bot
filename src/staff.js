@@ -127,5 +127,16 @@ export function createStaffWatch({
     return guilds.get(guildId) ?? null;
   }
 
-  return { refresh, refreshAll, skips, stateOf };
+  /** One line per guild, for /health and /meret status. */
+  function snapshot() {
+    return [...guilds.entries()].map(([guildId, entry]) => ({
+      guild: guildId,
+      roles: entry.roles.size,
+      owner: entry.ownerId,
+      state: entry.state,
+      ageSeconds: Math.round((now() - entry.at) / 1000),
+    }));
+  }
+
+  return { refresh, refreshAll, skips, stateOf, snapshot };
 }

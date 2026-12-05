@@ -10,7 +10,19 @@
     "blockedWords": [],
     "exemptRoles": [],
     "maxMentions": 6,
-    "maxEmoji": 12
+    "maxEmoji": 12,
+    "dmOffender": true,
+    "raid": {
+      "enabled": true
+    }
+  },
+  "heartbeat": {
+    "channel": "1565093628869607504",
+    "hours": 12
+  },
+  "alerts": {
+    "channel": "1565093628869607504",
+    "after": 3
   },
   "sources": [
     {
