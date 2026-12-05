@@ -56,8 +56,10 @@ export class FloodTracker {
 /**
  * The first broken rule for one message, or null. `rules` is config.json's moderation
  * block as normalised by src/config.js; `flood` tracks repeats and may be omitted.
+ * `staff` is an optional src/staff.js watch: it answers whether the sender runs the
+ * server, so those messages are left alone without any list in config.json.
  */
-export function checkMessage(message, rules, flood) {
+export function checkMessage(message, rules, flood, staff) {
   const content = typeof message?.content === "string" ? message.content : "";
   const authorId = message?.author?.id ?? "";
   if (!rules?.enabled || !authorId || !content.trim()) return null;
@@ -65,6 +67,9 @@ export function checkMessage(message, rules, flood) {
   // on members holding an exempt role, or in exempt channels.
   if (message.author?.bot) return null;
   if (rules.exemptUsers.includes(authorId)) return null;
+  // Administrators, Manage Guild holders and the guild owner: the server says who runs
+  // it, so nobody has to keep those role ids in config.json.
+  if (staff?.skips(message)) return null;
   // The gateway sends message.member.roles for guild messages, so staff are recognised
   // by role and stay exempt even after they change nickname or add another role.
   const roles = Array.isArray(message.member?.roles) ? message.member.roles : [];

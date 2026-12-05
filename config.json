@@ -8,11 +8,7 @@
     "action": "delete",
     "blockInvites": true,
     "blockedWords": [],
-    "exemptRoles": [
-      "632698671875489813",
-      "1029784391393746984",
-      "646812209904615454"
-    ],
+    "exemptRoles": [],
     "maxMentions": 6,
     "maxEmoji": 12
   },
