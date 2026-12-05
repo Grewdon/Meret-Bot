@@ -42,6 +42,21 @@ function presenceFromEnv() {
   };
 }
 
+/**
+ * What the configured token looks like, never the token itself: a bot token is about
+ * 60-75 characters in three dot-separated parts, so a wrong length, a missing part or
+ * stray quotes here explains a 401 without the secret leaving the machine.
+ */
+function tokenShape() {
+  const raw = process.env.DISCORD_BOT_TOKEN ?? "";
+  return {
+    length: raw.length,
+    parts: raw.trim().split(".").length,
+    quotes: /^[\s"']|[\s"']$/.test(raw),
+    whitespace: /\s/.test(raw.trim()),
+  };
+}
+
 if (typeof WebSocket !== "function") {
   console.error(
     "error: this build of Node has no WebSocket support. Use Node 22+ or Bun for gateway mode;\n" +
@@ -281,6 +296,7 @@ function startHealthServer(port) {
       presence: presenceFromEnv().status,
       checkRunning,
       lastCheck,
+      token: tokenShape(),
       uptimeSeconds: Math.round(process.uptime()),
     });
     response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
