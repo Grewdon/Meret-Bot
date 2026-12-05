@@ -62,9 +62,14 @@ export function checkMessage(message, rules, flood) {
   const authorId = message?.author?.id ?? "";
   if (!rules?.enabled || !authorId || !content.trim()) return null;
   // Never act on other bots (that includes this one's own alerts), on exempt members,
-  // or in exempt channels.
+  // on members holding an exempt role, or in exempt channels.
   if (message.author?.bot) return null;
   if (rules.exemptUsers.includes(authorId)) return null;
+  // The gateway sends message.member.roles for guild messages, so staff are recognised
+  // by role and stay exempt even after they change nickname or add another role.
+  const roles = Array.isArray(message.member?.roles) ? message.member.roles : [];
+  const exemptRoles = rules.exemptRoles ?? [];
+  if (exemptRoles.length && roles.some((roleId) => exemptRoles.includes(roleId))) return null;
   if (rules.exemptChannels.includes(message.channel_id)) return null;
 
   if (rules.blockInvites && INVITE.test(content)) {
