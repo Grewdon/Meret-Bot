@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT, log, truncate, warn } from "./util.js";
+import { astStatus, startAst, stopAst } from "./ast.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://discord.com/api/v10";
@@ -281,6 +282,8 @@ function startHealthServer(port) {
       presence: presenceFromEnv().status,
       checkRunning,
       lastCheck,
+      // Archipelago mode's companion, when ARCHIPELAGO_MODE=1.
+      archipelago: astStatus(),
       uptimeSeconds: Math.round(process.uptime()),
     });
     response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
@@ -298,6 +301,9 @@ async function main() {
   // probes the port sees this process and its problem instead of a restart loop.
   const port = Number.parseInt(process.env.PORT ?? "", 10);
   if (Number.isInteger(port) && port > 0) startHealthServer(port);
+
+  // Companion first, so its state is in /health from the start; it never blocks Meret.
+  await startAst();
 
   const presence = presenceFromEnv();
   let backoff = 2000;
@@ -349,7 +355,7 @@ async function main() {
   log("stopped");
 }
 
-function shutdown(signal) {
+async function shutdown(signal) {
   if (stopping) return;
   stopping = true;
   log(`${signal} received; disconnecting`);
@@ -361,11 +367,16 @@ function shutdown(signal) {
   } catch {
     // already closed
   }
-  setTimeout(() => process.exit(0), 500).unref();
+  await stopAst();
+  setTimeout(() => process.exit(0), 200).unref();
 }
 
-process.on("SIGTERM", () => shutdown("SIGTERM"));
-process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
+process.on("SIGINT", () => {
+  void shutdown("SIGINT");
+});
 
 if (!skipChecks) {
   // Let presence go up first, then check straight away and on the interval.
