@@ -12,6 +12,7 @@
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +26,31 @@ const FATAL_CODES = new Set([4004, 4010, 4011, 4012, 4013, 4014]);
 
 const STATUSES = ["online", "idle", "dnd", "invisible"];
 
-const token = (process.env.DISCORD_BOT_TOKEN ?? "").trim();
+/**
+ * Where the bot token comes from: a file wins over the environment, because some hosts'
+ * env editors are easy to get wrong (Homedroid only saves its list when "Replace the
+ * variables" is ticked) and a file outside the project survives every redeploy.
+ *   DISCORD_TOKEN_FILE defaults to /root/meret-token
+ */
+const TOKEN_SOURCE = "DISCORD_BOT_TOKEN";
+const TOKEN_FILE = (process.env.DISCORD_TOKEN_FILE ?? "/root/meret-token").trim();
+
+function resolveToken() {
+  if (TOKEN_FILE) {
+    try {
+      const fromFile = readFileSync(TOKEN_FILE, "utf8").trim();
+      if (fromFile) return { value: fromFile, source: TOKEN_FILE };
+    } catch {
+      // no file there: fall back to the environment
+    }
+  }
+  return { value: (process.env[TOKEN_SOURCE] ?? "").trim(), source: TOKEN_SOURCE };
+}
+
+const resolved = resolveToken();
+const token = resolved.value;
+const tokenSource = resolved.source;
+
 const interval = Math.max(60, Number.parseInt(process.env.INTERVAL ?? "300", 10) || 300);
 const skipChecks = process.env.SKIP_CHECKS === "1";
 
@@ -43,6 +68,16 @@ function presenceFromEnv() {
   };
 }
 
+/** The raw token as configured, before trimming. */
+function rawToken() {
+  if (tokenSource === TOKEN_SOURCE) return process.env[TOKEN_SOURCE] ?? "";
+  try {
+    return readFileSync(tokenSource, "utf8");
+  } catch {
+    return token;
+  }
+}
+
 /**
  * What the configured token looks like, never the token itself. A bot token is about
  * 60-75 characters in three dot-separated parts, and its first part is the bot's user
@@ -51,7 +86,7 @@ function presenceFromEnv() {
  * Developer Portal: printf '%s' 'TOKEN' | sha256sum | cut -c1-12
  */
 function tokenShape() {
-  const raw = process.env.DISCORD_BOT_TOKEN ?? "";
+  const raw = rawToken();
   const trimmed = raw.trim();
   let appId = null;
   try {
@@ -61,6 +96,7 @@ function tokenShape() {
     appId = null;
   }
   return {
+    source: tokenSource,
     length: raw.length,
     parts: trimmed.split(".").length,
     quotes: /^[\s"']|[\s"']$/.test(raw),
@@ -337,11 +373,12 @@ async function main() {
     try {
       if (!token) {
         throw new Error(
-          "DISCORD_BOT_TOKEN is empty. Gateway mode connects as the bot, so it needs the token (see README.md).",
+          "no bot token: write it to " +
+            `${TOKEN_FILE} (or set DISCORD_BOT_TOKEN). Gateway mode connects as the bot, so it needs one.`,
         );
       }
       const gatewayUrl = (process.env.DISCORD_GATEWAY_URL ?? "").trim() || (await discoverGateway());
-      log(`gateway: ${gatewayUrl}`);
+      log(`gateway: ${gatewayUrl} (token from ${tokenSource})`);
 
       const result = await session(gatewayUrl, presence);
       if (stopping) break;
