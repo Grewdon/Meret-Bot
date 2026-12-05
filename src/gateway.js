@@ -20,6 +20,16 @@ import { USER_AGENT, log, truncate, warn } from "./util.js";
 import { loadConfig } from "./config.js";
 import { FloodTracker, checkMessage } from "./moderation.js";
 import { STAFF_REFRESH_MS, createStaffWatch } from "./staff.js";
+import { createHeartbeat } from "./heartbeat.js";
+import { createRaidWatch } from "./raid.js";
+import { createStrikes } from "./strikes.js";
+import {
+  applyOverrides,
+  createCommandHandler,
+  loadOverrides,
+  registerCommands,
+  saveOverrides,
+} from "./commands.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://discord.com/api/v10";
@@ -38,6 +48,11 @@ let intents = 0;
 let moderation = null;
 let flood = null;
 let staff = null;
+let strikes = null;
+let raidWatch = null;
+let commands = null;
+let heartbeat = null;
+let overrides = {};
 
 /**
  * Where the bot token comes from: a file wins over the environment, because some hosts'
@@ -69,6 +84,43 @@ process.env.DISCORD_BOT_TOKEN = token;
 
 const interval = Math.max(60, Number.parseInt(process.env.INTERVAL ?? "300", 10) || 300);
 const skipChecks = process.env.SKIP_CHECKS === "1";
+
+/**
+ * The one message that shows the deployment is alive. It is posted once and edited from
+ * then on, so a quiet channel keeps one line of proof instead of a new one every beat.
+ */
+function heartbeatPayload() {
+  const staffState = staff?.snapshot?.()[0] ?? null;
+  return {
+    embeds: [
+      {
+        author: { name: "💓 Meret is alive" },
+        description: health.lastError ? `last error: ${truncate(health.lastError, 300)}` : undefined,
+        color: health.state === "connected" ? 0x2ecc71 : 0xfaa61a,
+        fields: [
+          { name: "State", value: `${health.state}${sessionId ? ", connected" : ""}`, inline: true },
+          { name: "Presence", value: presenceFromEnv().status, inline: true },
+          { name: "Uptime", value: `${(process.uptime() / 3600).toFixed(1)}h`, inline: true },
+          {
+            name: "Moderation",
+            value: moderation
+              ? `${moderation.action}${staffState ? `, ${staffState.roles} staff role(s)` : ", staff list not read yet"}`
+              : "off",
+            inline: true,
+          },
+          {
+            name: "Last feed check",
+            value: lastCheck ? `${lastCheck.finishedAt} (exit ${lastCheck.code})` : "none yet",
+            inline: true,
+          },
+        ],
+        timestamp: new Date().toISOString(),
+        footer: { text: "posted once, edited since — if this stops changing, the bot is down" },
+      },
+    ],
+    allowed_mentions: { parse: [] },
+  };
+}
 
 /** Idle by default: the bot sits in the server quietly unless you ask for something else. */
 function presenceFromEnv() {
@@ -148,6 +200,13 @@ const health = { state: "starting", lastError: null };
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Overrides live beside the state file, which is on storage that survives a redeploy. */
+function overridesPath() {
+  const statePath = (process.env.STATE ?? "").trim();
+  if (statePath) return path.join(path.dirname(statePath), "runtime-overrides.json");
+  return path.join(ROOT, "runtime-overrides.json");
 }
 
 async function discoverGateway() {
@@ -282,6 +341,18 @@ function session(url, presence) {
         return;
       }
 
+      // An edit can turn a harmless message into an invite or a slur, so it is judged too
+      // (AutoMod also checks edits; this is the bot-side half of the same guard).
+      if (payload.op === 0 && payload.t === "MESSAGE_UPDATE") {
+        void handleMessage(payload.d, { edit: true });
+        return;
+      }
+
+      if (payload.op === 0 && payload.t === "INTERACTION_CREATE") {
+        void commands?.handle(payload.d);
+        return;
+      }
+
       if (payload.op === 0) {
         if (payload.t === "READY") {
           sessionId = payload.d?.session_id ?? null;
@@ -291,6 +362,9 @@ function session(url, presence) {
           health.state = "connected";
           health.lastError = null;
           acked = true;
+          // Read who runs each guild now, so the first message is judged with the staff
+          // list already known instead of being left alone while it loads.
+          for (const guild of payload.d?.guilds ?? []) void staff?.refresh(guild.id);
           // Re-assert presence so it survives reconnects.
           send({ op: 3, d: presence });
         } else if (payload.t === "RESUMED") {
@@ -343,20 +417,41 @@ async function discordRequest(pathname, init = {}) {
   return response;
 }
 
-/** Deletes a flagged message, maybe times the member out, and reports it. */
-async function punish(message, verdict) {
+/**
+ * Deletes a flagged message, maybe times the member out, and reports it.
+ * `edit` is set for MESSAGE_UPDATE, so the log says which kind of message it was.
+ */
+async function punish(message, verdict, { edit = false } = {}) {
   const channelId = message.channel_id;
   const guildId = message.guild_id;
   const userId = message.author?.id;
+  // Shadow mode reports exactly what would happen and changes nothing, so the rules can
+  // be tuned against real chatter before they remove anything.
+  const shadow = moderation.action === "shadow";
 
-  try {
-    await discordRequest(`/channels/${channelId}/messages/${message.id}`, { method: "DELETE" });
-  } catch (error) {
-    warn(`[mod] could not delete a message: ${error.message}`);
+  if (!shadow) {
+    try {
+      await discordRequest(`/channels/${channelId}/messages/${message.id}`, { method: "DELETE" });
+    } catch (error) {
+      warn(`[mod] could not delete a message: ${error.message}`);
+    }
   }
 
-  if (moderation.action === "timeout" && guildId && userId) {
-    const until = new Date(Date.now() + moderation.timeoutMinutes * 60000).toISOString();
+  // Escalation turns repeat offences into longer timeouts; without it the fixed
+  // timeoutMinutes applies, and plain "delete" times nobody out at all.
+  let timeoutMinutes = 0;
+  if (!shadow && guildId && userId) {
+    if (moderation.escalation.enabled) {
+      const strike = strikes ? strikes.hit(userId) : 1;
+      const steps = moderation.escalation.steps;
+      timeoutMinutes = steps[Math.min(strike, steps.length) - 1];
+    } else if (moderation.action === "timeout") {
+      timeoutMinutes = moderation.timeoutMinutes;
+    }
+  }
+
+  if (timeoutMinutes > 0) {
+    const until = new Date(Date.now() + timeoutMinutes * 60000).toISOString();
     try {
       await discordRequest(`/guilds/${guildId}/members/${userId}`, {
         method: "PATCH",
@@ -367,13 +462,26 @@ async function punish(message, verdict) {
     }
   }
 
-  log(`[mod] ${verdict.rule}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})`);
+  const headline = shadow ? `would remove: ${verdict.rule}` : verdict.rule;
+  log(
+    `[mod] ${headline}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})` +
+      (timeoutMinutes ? `; timed out ${timeoutMinutes}m` : ""),
+  );
+
+  // Tell the member why, when the server asks for it. Closed DMs are normal, not a fault.
+  if (moderation.dmOffender && userId && !shadow) {
+    try {
+      await dmOffender(userId, verdict, timeoutMinutes);
+    } catch (error) {
+      warn(`[mod] could not DM ${userId}: ${error.message}`);
+    }
+  }
 
   if (!moderation.logChannel) return;
   const embed = {
     author: { name: `🛡️ ${verdict.rule}` },
     description: truncate(message.content ?? "", 700) || "(no text)",
-    color: 0xed4245,
+    color: shadow ? 0xfaa61a : 0xed4245,
     fields: [
       { name: "Member", value: `<@${userId}>`, inline: true },
       { name: "Channel", value: `<#${channelId}>`, inline: true },
@@ -381,7 +489,11 @@ async function punish(message, verdict) {
     ],
     timestamp: new Date().toISOString(),
     footer: {
-      text: `Meret moderation${moderation.action === "timeout" ? ` • timed out ${moderation.timeoutMinutes}m` : ""}`,
+      text:
+        "Meret moderation" +
+        (shadow ? " • shadow: nothing was deleted" : "") +
+        (timeoutMinutes ? ` • timed out ${timeoutMinutes}m` : "") +
+        (edit ? " • edited message" : ""),
     },
   };
   try {
@@ -394,13 +506,59 @@ async function punish(message, verdict) {
   }
 }
 
-async function handleMessage(message) {
+/** Sends the member a short reason for the removal, so it is not just silence. */
+async function dmOffender(userId, verdict, timeoutMinutes) {
+  const opened = await discordRequest("/users/@me/channels", {
+    method: "POST",
+    body: JSON.stringify({ recipient_id: userId }),
+  });
+  const dm = await opened.json();
+  if (!dm?.id) throw new Error("Discord did not return a DM channel");
+  const lines = [
+    `Your message was removed in the server: ${verdict.reason}.`,
+    timeoutMinutes ? `You are timed out for ${timeoutMinutes} minute(s).` : "",
+    "If you think this is a mistake, ask a moderator.",
+  ].filter(Boolean);
+  await discordRequest(`/channels/${dm.id}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ content: lines.join("\n"), allowed_mentions: { parse: [] } }),
+  });
+}
+
+async function handleMessage(message, { edit = false } = {}) {
   if (!moderation || !message) return;
   try {
-    const verdict = checkMessage(message, moderation, flood, staff);
-    if (verdict) await punish(message, verdict);
+    // An edit is judged again but skipped by the repeat tracker: editing one message
+    // four times is not the same thing as posting the same text four times.
+    const verdict = checkMessage(message, moderation, edit ? null : flood, staff);
+    if (verdict) await punish(message, verdict, { edit });
+    const raid = raidWatch?.observe(message);
+    if (raid) await reportRaid(raid);
   } catch (error) {
     warn(`[mod] ${error.message}`);
+  }
+}
+
+/** One alert per burst of brand-new members posting at once. It deletes nothing. */
+async function reportRaid(raid) {
+  log(`[mod] possible raid: ${raid.members.length} recently joined members posted within ${raid.windowSeconds}s`);
+  if (!moderation.logChannel) return;
+  const embed = {
+    author: { name: "🚨 possible raid" },
+    description:
+      `${raid.members.length} members who joined recently posted within ${raid.windowSeconds}s.\n` +
+      raid.members.slice(0, 10).map((id) => `<@${id}>`).join(" "),
+    color: 0xfaa61a,
+    timestamp: new Date().toISOString(),
+    footer: { text: "Meret moderation • raid watch: nothing was deleted, this one is for a human" },
+  };
+  try {
+    await discordRequest(`/channels/${moderation.logChannel}/messages`, {
+      method: "POST",
+      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+    });
+  } catch (error) {
+    warn(`[mod] could not post the raid alert: ${error.message}`);
   }
 }
 
@@ -425,10 +583,32 @@ async function loadModeration() {
   // Who runs the server is read from Discord rather than from config.json, so staff are
   // recognised by permission and stay exempt when roles or holders change.
   staff = createStaffWatch({ token, userAgent: USER_AGENT, log, warn });
+  strikes = createStrikes({ resetHours: moderation.escalation.resetHours });
+  raidWatch = moderation.raid.enabled
+    ? createRaidWatch({
+        members: moderation.raid.members,
+        windowSeconds: moderation.raid.windowSeconds,
+        tenureHours: moderation.raid.tenureHours,
+      })
+    : null;
   log(
     `moderation on (${moderation.action}${moderation.action === "timeout" ? ` ${moderation.timeoutMinutes}m` : ""}); ` +
       "messages are read, so the Message Content intent must be enabled in the Developer Portal",
   );
+
+  // A quiet channel that never changes is how a dead deployment looks, so one message is
+  // posted and then edited on every beat.
+  if (config.heartbeat?.channel) {
+    heartbeat = createHeartbeat({
+      token,
+      channelId: config.heartbeat.channel,
+      userAgent: USER_AGENT,
+      describe: heartbeatPayload,
+      log,
+      warn,
+    });
+    heartbeat.start(config.heartbeat.hours * 3600_000);
+  }
 }
 
 function runCheck() {
@@ -476,6 +656,8 @@ function startHealthServer(port) {
       checkRunning,
       lastCheck,
       moderation: moderation ? moderation.action : null,
+      staff: staff ? staff.snapshot() : null,
+      heartbeat: heartbeat ? "on" : null,
       token: tokenShape(),
       uptimeSeconds: Math.round(process.uptime()),
     });
@@ -499,6 +681,29 @@ async function main() {
   // Roles and their permissions change, so the staff list is re-read now and then.
   if (moderation && staff) {
     staffTimer = setInterval(() => void staff.refreshAll(), STAFF_REFRESH_MS);
+  }
+
+  // Settings retuned with /meret are kept beside the state file, which is on storage that
+  // survives a redeploy; config.json stays the source of truth for everything else.
+  const runtimePath = overridesPath();
+  overrides = await loadOverrides(runtimePath);
+  if (moderation) {
+    applyOverrides(moderation, overrides);
+    commands = createCommandHandler({
+      moderation,
+      overrides,
+      token,
+      saveOverrides: (next) => saveOverrides(runtimePath, next),
+      status: () => ({
+        state: health.state,
+        presence: presenceFromEnv().status,
+        lastCheck,
+        staff: staff?.snapshot() ?? null,
+      }),
+      log,
+      warn,
+    });
+    void registerCommands({ token, log, warn });
   }
 
   const presence = presenceFromEnv();
@@ -560,6 +765,7 @@ async function shutdown(signal) {
   log(`${signal} received; disconnecting`);
   clearInterval(checkTimer);
   clearInterval(staffTimer);
+  heartbeat?.stop();
   healthServer?.close();
   if (child) child.kill("SIGTERM");
   try {
