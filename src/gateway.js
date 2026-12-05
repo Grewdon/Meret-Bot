@@ -50,6 +50,9 @@ function resolveToken() {
 const resolved = resolveToken();
 const token = resolved.value;
 const tokenSource = resolved.source;
+// The checks run as a child process and read DISCORD_BOT_TOKEN themselves, so hand them
+// the token that was actually resolved instead of whatever the environment held.
+process.env.DISCORD_BOT_TOKEN = token;
 
 const interval = Math.max(60, Number.parseInt(process.env.INTERVAL ?? "300", 10) || 300);
 const skipChecks = process.env.SKIP_CHECKS === "1";
@@ -99,7 +102,7 @@ function tokenShape() {
     source: tokenSource,
     length: raw.length,
     parts: trimmed.split(".").length,
-    quotes: /^[\s"']|[\s"']$/.test(raw),
+    quotes: /["']/.test(trimmed),
     whitespace: /\s/.test(trimmed),
     appId,
     fingerprint: createHash("sha256").update(trimmed).digest("hex").slice(0, 12),
@@ -167,7 +170,7 @@ function identifyPayload(presence) {
 /** One connection attempt; resolves when the socket closes, with why it closed. */
 function session(url, presence) {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`${url}/?v=10&encoding=json`);
+    const ws = new WebSocket(`${url}?v=10&encoding=json`);
     let heartbeatTimer = null;
     let acked = true;
     let why = "";
