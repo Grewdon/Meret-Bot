@@ -32,10 +32,31 @@ export function createHeartbeat({
     return { ok: response.ok, status: response.status, text };
   }
 
+  /**
+   * The message a previous run left behind, found by its footer. Without this every
+   * restart would post another "alive" line and the oldest would sit there looking dead.
+   */
+  async function adopt() {
+    try {
+      const listed = await request(`/channels/${channelId}/messages?limit=20`, { method: "GET" });
+      if (!listed.ok) return null;
+      const messages = JSON.parse(listed.text);
+      const mine = (Array.isArray(messages) ? messages : []).find(
+        (message) =>
+          message?.author?.bot &&
+          String(message?.embeds?.[0]?.footer?.text ?? "").startsWith("posted once"),
+      );
+      return mine?.id ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   /** One beat: posts the first time, edits afterwards. Never throws. */
   async function beat() {
     const payload = describe();
     try {
+      if (!messageId) messageId = await adopt();
       if (messageId) {
         const edited = await request(`/channels/${channelId}/messages/${messageId}`, {
           method: "PATCH",
@@ -70,11 +91,15 @@ export function createHeartbeat({
     }
   }
 
-  /** Beats now, then every intervalMs. */
-  function start(intervalMs) {
-    void beat();
+  /**
+   * Beats every intervalMs, after a short first delay: beating at startup would report
+   * "connecting" and then not correct itself for another whole interval.
+   */
+  function start(intervalMs, { firstDelayMs = 30_000 } = {}) {
     timer = setInterval(() => void beat(), Math.max(60_000, intervalMs));
     timer.unref?.();
+    const first = setTimeout(() => void beat(), Math.max(0, firstDelayMs));
+    first.unref?.();
     return timer;
   }
 
