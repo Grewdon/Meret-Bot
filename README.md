@@ -62,6 +62,7 @@ anything, run the workflow with the **dry_run** input checked and read the log.
 | --- | --- | --- |
 | `id` | all | Unique short name, used in logs and `--source`. |
 | `kind` | all | `youtube`, `twitch`, `social` or `rss`. Sets the emoji, colour and footer text. |
+| `enabled` | all | `false` parks the source: its settings stay, but it is skipped and cannot fail the run. Use it for a feed whose service broke and is waiting on a fix. |
 | `name` | all | Label shown in Discord. Defaults to `id`. |
 | `handle` | youtube, twitch | YouTube `@handle` (or channel URL), or your Twitch login. |
 | `url` | social, rss, youtube | RSS/Atom feed address. For YouTube you can use a feed URL instead of a handle. |
@@ -82,7 +83,7 @@ default per-source cap.
 | Twitch (live alerts) | `"kind": "twitch", "handle": "yourlogin"` plus the Twitch credentials below. |
 | YouTube | `"kind": "youtube", "handle": "@yourchannel"`. No API key needed. |
 | X (Twitter) | `https://fxtwitter.com/<handle>/feed.xml` |
-| Instagram | `https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=<user>&format=Atom` |
+| Instagram | `https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=<user>&format=Atom` — **currently broken**: the bridge's own error is `instagram.com/<user>/embed/ resulted in 302 Found`, because Instagram now redirects that page. The Instagram source is parked with `"enabled": false` until there is a feed that works. |
 | Bluesky | `https://bsky.app/profile/<handle>/rss` |
 | Anything else | Any RSS/Atom URL you already have: a blog's `/feed`, a podcast, a newsletter. |
 
@@ -90,6 +91,11 @@ X and Instagram have no official feeds, so the URLs above go through two free
 public bridges. Both work today but they are volunteers' services: if one starts
 answering an error, the run logs will say so and the other sources keep working.
 If you'd rather not depend on them, point the `url` at any feed you control.
+
+When a bridge breaks for good, setting `"enabled": false` on that source keeps the
+rest of the check green — the run logs `disabled in config.json; skipped` for it
+instead of exiting 1 forever, and the alert names it once either way. Nothing is
+lost from the config, so the source comes back the moment it is set to `true` again.
 
 ### Archipelago rooms
 
@@ -151,7 +157,9 @@ Twitch has no RSS, so the bot uses the official Twitch API:
 3. Add both as repository secrets: `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
 
 Without them, Twitch sources are skipped with a warning and everything else keeps
-working.
+working. A secret that Twitch no longer accepts shows up as `HTTP 403` from the token
+endpoint: click **New Secret** and replace `TWITCH_CLIENT_SECRET`, then unpark the
+source by removing its `"enabled": false`.
 
 ### Live messages
 
