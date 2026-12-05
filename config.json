@@ -2,6 +2,14 @@
   "brand": "Grewdon",
   "maxPerRun": 5,
   "maxAgeDays": 7,
+  "moderation": {
+    "enabled": false,
+    "logChannel": "",
+    "action": "delete",
+    "blockInvites": true,
+    "blockedWords": [],
+    "maxMentions": 6
+  },
   "sources": [
     {
       "id": "twitch",
