@@ -26,10 +26,11 @@ reconnect, so the status survives network blips:
 | `PRESENCE_ACTIVITY` | *(none)* | Text shown under the bot's name, for example `the troupe`. |
 | `PRESENCE_ACTIVITY_TYPE` | `0` | `0` playing, `1` streaming, `2` listening, `3` watching, `5` competing. |
 
-An unrecognised status falls back to `idle`. Presence needs no privileged intents:
-with moderation off the bot identifies with `intents: 0`, because it never reads
-message content. A bot's status only shows to other people in shared servers, and
-Discord renders the bot's own status to itself as online regardless.
+An unrecognised status falls back to `idle`. Presence needs no privileged intents: with
+live moderation off the bot identifies with `intents: 0`, because it never reads
+message content. Turning moderation on adds the message intents instead.
+A bot's status only shows to other people in shared servers, and Discord renders
+the bot's own status to itself as online regardless.
 
 ## Docker
 
@@ -77,7 +78,8 @@ builds into a fresh directory, so a `state.json` left there is lost.
 
 With `PORT` set the bot answers `GET /health` with JSON: `ok`, `state` (`starting`,
 `connecting`, `connected` or `error`), `lastError`, `connected`, `presence`,
-`checkRunning`, `lastCheck`, `uptimeSeconds`. It starts listening
+`checkRunning`, `lastCheck`, `moderation` (the action it takes on a flagged message, `null`
+while live filtering is off), `uptimeSeconds`. It starts listening
 before it contacts Discord, and a missing or rejected token no longer ends the
 process: it stays up, retries about once a minute, and `/health` carries the reason,
 so a misconfigured deployment reports the error instead of showing as an unexplained

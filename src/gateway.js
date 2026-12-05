@@ -469,6 +469,7 @@ function startHealthServer(port) {
       presence: presenceFromEnv().status,
       checkRunning,
       lastCheck,
+      moderation: moderation ? moderation.action : null,
       token: tokenShape(),
       uptimeSeconds: Math.round(process.uptime()),
     });
