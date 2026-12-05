@@ -245,6 +245,7 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
   "maxEmoji": 12,
   "spam": { "repeatCount": 4, "windowSeconds": 20 },
   "exemptUsers": ["123456789012345678"],
+  "exemptRoles": ["123456789012345678"],
   "exemptChannels": ["123456789012345678"]
 }
 ```
@@ -261,7 +262,9 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
 | `maxCapsPercent` / `maxCapsLength` | `70` / `12` | Shouting, once the message has at least that many letters. |
 | `maxEmoji` | `12` | Unicode and custom emoji combined. |
 | `spam` | `4` per `20s` | The same message that many times in that window. |
-| `exemptUsers` / `exemptChannels` | `[]` | Numeric ids never touched (moderators, bot-log channels). |
+| `exemptUsers` | `[]` | Member ids never touched. |
+| `exemptRoles` | `[]` | Role ids whose members are never touched — put your staff roles here so moderators and admins are not moderated. Everyone with one of these roles is skipped, so you do not have to list each person. |
+| `exemptChannels` | `[]` | Channel ids never read (bot-log channels, staff rooms). |
 
 Live filtering needs three things the alerts never did:
 
@@ -273,7 +276,11 @@ Live filtering needs three things the alerts never did:
 3. **A running process**: it only reads messages while Meret's gateway is up, so a
    phone that Doze puts to sleep moderates nothing. The AutoMod rules above cover that.
 
-Bots are never touched, so Meret's own alerts and other bots' messages pass through.
+Bots are never touched, so Meret's own alerts and other bots' messages pass through, and
+neither is anyone holding a role from `exemptRoles`: give your moderators and admins one
+of those roles and their messages are never deleted, timed out or reported.
+Find a role id with *Developer Mode* on: right-click the role in *Server Settings →
+Roles* → *Copy Role ID*.
 
 ## Running it locally
 
