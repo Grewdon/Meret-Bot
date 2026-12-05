@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { USER_AGENT, log, truncate, warn } from "./util.js";
 import { loadConfig } from "./config.js";
 import { FloodTracker, checkMessage } from "./moderation.js";
+import { STAFF_REFRESH_MS, createStaffWatch } from "./staff.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const API = "https://discord.com/api/v10";
@@ -36,6 +37,7 @@ const MESSAGE_CONTENT_INTENT = 1 << 15;
 let intents = 0;
 let moderation = null;
 let flood = null;
+let staff = null;
 
 /**
  * Where the bot token comes from: a file wins over the environment, because some hosts'
@@ -138,6 +140,7 @@ let checkTimer = null;
 let checkRunning = false;
 let lastCheck = null;
 let healthServer = null;
+let staffTimer = null;
 
 // Surfaced by the health endpoint, so a broken deployment reports why instead of
 // looking like a restart loop. States: starting, connecting, connected, error.
@@ -394,7 +397,7 @@ async function punish(message, verdict) {
 async function handleMessage(message) {
   if (!moderation || !message) return;
   try {
-    const verdict = checkMessage(message, moderation, flood);
+    const verdict = checkMessage(message, moderation, flood, staff);
     if (verdict) await punish(message, verdict);
   } catch (error) {
     warn(`[mod] ${error.message}`);
@@ -419,6 +422,9 @@ async function loadModeration() {
   moderation = config.moderation;
   intents = GUILD_MESSAGES_INTENT | MESSAGE_CONTENT_INTENT;
   flood = new FloodTracker(moderation.spam);
+  // Who runs the server is read from Discord rather than from config.json, so staff are
+  // recognised by permission and stay exempt when roles or holders change.
+  staff = createStaffWatch({ token, userAgent: USER_AGENT, log, warn });
   log(
     `moderation on (${moderation.action}${moderation.action === "timeout" ? ` ${moderation.timeoutMinutes}m` : ""}); ` +
       "messages are read, so the Message Content intent must be enabled in the Developer Portal",
@@ -490,6 +496,10 @@ async function main() {
   if (Number.isInteger(port) && port > 0) startHealthServer(port);
 
   await loadModeration();
+  // Roles and their permissions change, so the staff list is re-read now and then.
+  if (moderation && staff) {
+    staffTimer = setInterval(() => void staff.refreshAll(), STAFF_REFRESH_MS);
+  }
 
   const presence = presenceFromEnv();
   let backoff = 2000;
@@ -549,6 +559,7 @@ async function shutdown(signal) {
   stopping = true;
   log(`${signal} received; disconnecting`);
   clearInterval(checkTimer);
+  clearInterval(staffTimer);
   healthServer?.close();
   if (child) child.kill("SIGTERM");
   try {
