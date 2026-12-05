@@ -145,6 +145,7 @@ function moderationOf(raw) {
       windowSeconds: number(spam.windowSeconds, 20, 5, 600),
     },
     exemptUsers: idsOf(raw.exemptUsers, "moderation.exemptUsers"),
+    exemptRoles: idsOf(raw.exemptRoles, "moderation.exemptRoles"),
     exemptChannels: idsOf(raw.exemptChannels, "moderation.exemptChannels"),
   };
 }
