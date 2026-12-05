@@ -11,6 +11,7 @@
  * open over plain HTTP, which is why the GitHub Actions copy can only poll.
  */
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,17 +44,29 @@ function presenceFromEnv() {
 }
 
 /**
- * What the configured token looks like, never the token itself: a bot token is about
- * 60-75 characters in three dot-separated parts, so a wrong length, a missing part or
- * stray quotes here explains a 401 without the secret leaving the machine.
+ * What the configured token looks like, never the token itself. A bot token is about
+ * 60-75 characters in three dot-separated parts, and its first part is the bot's user
+ * id in base64: a wrong length or a different id explains a 401 without the secret
+ * leaving the machine. The fingerprint lets the value be compared with the one in the
+ * Developer Portal: printf '%s' 'TOKEN' | sha256sum | cut -c1-12
  */
 function tokenShape() {
   const raw = process.env.DISCORD_BOT_TOKEN ?? "";
+  const trimmed = raw.trim();
+  let appId = null;
+  try {
+    const decoded = Buffer.from(trimmed.split(".")[0] ?? "", "base64url").toString("latin1");
+    if (/^\d{17,20}$/.test(decoded)) appId = decoded;
+  } catch {
+    appId = null;
+  }
   return {
     length: raw.length,
-    parts: raw.trim().split(".").length,
+    parts: trimmed.split(".").length,
     quotes: /^[\s"']|[\s"']$/.test(raw),
-    whitespace: /\s/.test(raw.trim()),
+    whitespace: /\s/.test(trimmed),
+    appId,
+    fingerprint: createHash("sha256").update(trimmed).digest("hex").slice(0, 12),
   };
 }
 
