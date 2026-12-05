@@ -77,11 +77,12 @@ builds into a fresh directory, so a `state.json` left there is lost.
 
 With `PORT` set the bot answers `GET /health` with JSON: `ok`, `state` (`starting`,
 `connecting`, `connected` or `error`), `lastError`, `connected`, `presence`,
-`checkRunning`, `lastCheck`, `uptimeSeconds`. It starts listening before it contacts
-Discord, and a missing or rejected token no longer ends the process: it stays up,
-retries about once a minute, and `/health` carries the reason, so a misconfigured
-deployment reports the error instead of showing as an unexplained restart loop. That is
-the only thing it ever listens for; alerts go out over outbound connections only.
+`checkRunning`, `lastCheck`, `archipelago`, `uptimeSeconds`. It starts listening
+before it contacts Discord, and a missing or rejected token no longer ends the
+process: it stays up, retries about once a minute, and `/health` carries the reason,
+so a misconfigured deployment reports the error instead of showing as an unexplained
+restart loop. That is the only thing it ever listens for; alerts go out over outbound
+connections only.
 
 Two phone notes: disable battery optimisation for Homedroid, or Android's Doze freezes
 the app and drops the gateway connection; and switch the GitHub Actions schedule off
@@ -128,6 +129,26 @@ INTERVAL=120 bash bin/watch.sh   # loops forever; also honours STATE= and NODE_B
 ```cron
 */3 * * * * cd /opt/Meret-Bot && flock -n /tmp/meret.lock node src/index.js >> meret.log 2>&1
 ```
+
+## Archipelago mode (optional companion)
+
+With `ARCHIPELAGO_MODE=1`, gateway mode also starts ArchipelagoSphereTracker's
+`--ArchipelagoMode` process, installed once with `bun run ast:setup`. It uses the same
+bot token, so the server keeps one bot; set `AST_DISCORD_TOKEN` to give it its own
+identity. The startup command does not change.
+
+- Budget about 400 MB under `AST_DIR` (default `.ast/`): the companion binary, plus
+the Archipelago install it downloads on first run, plus its `AST.db`.
+- The binary is a glibc x64 build, so it cannot run in the Alpine Docker image. Keep
+Archipelago mode on a glibc host (systemd) or unpack the Windows zip and point
+`AST_DIR` at it.
+- On Homedroid a redeploy lands in a fresh directory: point `AST_DIR` at persistent
+per-app storage, or every deploy re-downloads Archipelago and loses the companion's
+database.
+- `/health` reports the companion under `archipelago`; a missing binary shows
+`"state":"missing"` with the setup command in `lastError`, and Meret keeps running.
+- Do not track the same room in both Meret's `archipelago` config and the companion,
+or both will post about it.
 
 ## Whatever you choose
 

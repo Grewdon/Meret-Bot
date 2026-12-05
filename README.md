@@ -138,10 +138,43 @@ WebHost APIs (`/api/room_status`, `/api/tracker`, `/api/static_tracker`), so an 
 appears on the next check after the WebHost has written it. The WebHost caches tracker
 data for a minute, which makes a five-minute `INTERVAL` sensible.
 
-This is the tracking half of AST's Archipelago mode. Its preparation, YAML validation
-and multiworld generation need a .NET 8 install plus a local Archipelago/Python
-environment, and hosting the generated seed stays manual there too — that does not fit
-this dependency-free bot, so it is not part of it.
+Tracking needs no .NET, Python or Archipelago install: it only reads those WebHost
+APIs. The next section covers the companion that adds preparation and generation.
+
+### Archipelago mode (prep and generation)
+
+The room tracking above is Meret's own. Full **Archipelago mode** — `/organize-room`,
+YAML validation, `/generate`, the web portal — is ArchipelagoSphereTracker's program,
+so Meret runs it as a supervised companion **under the same bot token**: your server
+still sees one bot.
+
+```bash
+bun run ast:setup        # downloads the companion into .ast/ (Linux x64, ~55 MB)
+```
+
+Then add this to `.env` and restart Meret:
+
+```dotenv
+ARCHIPELAGO_MODE=1
+AST_DIR=.ast
+```
+
+- The companion starts with Meret, is restarted with backoff if it exits, logs with an
+  `[ast]` prefix, and is stopped when Meret stops. `/health` gains an `archipelago`
+  block (`state`, `pid`, `restarts`, `lastError`, `uptimeSeconds`), so a companion
+  problem is visible without reading logs.
+- Its first start downloads Archipelago itself (~350 MB) into `.ast/extern/` and
+  generates YAML templates; slash commands appear once that finishes.
+- Slash commands belong to Meret's application, so invite her with the
+  `applications.commands` scope too (OAuth2 → URL Generator → scopes `bot` and
+  `applications.commands`).
+- `AST_DISCORD_TOKEN` gives the companion a separate bot identity instead of Meret's;
+  `AST_LANGUAGE`, `AST_WEB_PORTAL` and `AST_WEB_PORT` pass through to it.
+- Don't track one room in both places: if the companion follows a room, leave it out of
+  Meret's `archipelago` array, or the channel gets two sets of updates.
+- The companion is a glibc x64 build, so Archipelago mode does not run in the Alpine
+  Docker image — use the systemd/host path for it. On Windows, unpack
+  `ast-win-x64-<version>.zip` yourself and point `AST_DIR` at that folder.
 
 ### Twitch live alerts
 
@@ -238,6 +271,8 @@ plain loop and cron setups, see [docs/self-hosting.md](docs/self-hosting.md).
 - `src/twitch.js` — Twitch Helix live-status checks.
 - `src/discord.js` — builds the embeds, posts and edits them (with rate-limit retries).
 - `src/archipelago.js` — reads Archipelago room/tracker data and diffs it between runs.
+- `src/ast.js` — supervises Archipelago mode's companion process (optional).
+- `scripts/ast-setup.js` — downloads that companion into `.ast/`.
 - `state.json` — ids already announced plus the live message being tracked, committed
   back by the workflow.
 
