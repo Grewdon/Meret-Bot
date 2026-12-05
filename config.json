@@ -32,6 +32,7 @@
     {
       "id": "twitch",
       "kind": "twitch",
+      "enabled": false,
       "name": "Twitch",
       "handle": "grewdon_gg21",
       "mention": ["<@&632713087664914501>"]
@@ -53,6 +54,7 @@
     {
       "id": "instagram",
       "kind": "social",
+      "enabled": false,
       "name": "Instagram",
       "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=grewdon_gg21&format=Atom"
     },

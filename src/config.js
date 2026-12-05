@@ -228,6 +228,9 @@ export async function loadConfig(file) {
     return {
       id,
       kind,
+      // A parked source keeps its settings but is skipped, so a service that broke on its
+      // own end does not make every run exit 1 until it is fixed or replaced.
+      enabled: source.enabled !== false,
       name: String(source.name ?? id).trim() || id,
       handle,
       url: source.url ? String(source.url).trim() : "",
@@ -253,6 +256,13 @@ export async function loadConfig(file) {
   const heartbeat = parsed.heartbeat && typeof parsed.heartbeat === "object" ? parsed.heartbeat : {};
   const alerts = parsed.alerts && typeof parsed.alerts === "object" ? parsed.alerts : {};
 
+  // A source with "enabled": false keeps its settings but never reaches the poller, so a
+  // feed whose service broke on its own end cannot make every run exit 1 while it waits.
+  const parked = normalized.filter((source) => source.enabled === false);
+  for (const source of parked) {
+    console.log(`[${source.id}] disabled in config.json ("enabled": false); skipped`);
+  }
+
   return {
     brand: String(parsed.brand ?? "").trim(),
     maxPerRun: Number.isInteger(parsed.maxPerRun) && parsed.maxPerRun > 0
@@ -261,7 +271,7 @@ export async function loadConfig(file) {
     maxAgeDays: Number.isInteger(parsed.maxAgeDays) && parsed.maxAgeDays > 0
       ? Math.min(parsed.maxAgeDays, 365)
       : 0,
-    sources: normalized,
+    sources: normalized.filter((source) => source.enabled !== false),
     archipelago: normalizedRooms,
     moderation,
     heartbeat: {
