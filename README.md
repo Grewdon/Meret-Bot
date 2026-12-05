@@ -120,8 +120,12 @@ into this bot's config → state → Discord pipeline. Add a top-level `archipel
 | `url` | The room page, exactly `https://host/room/<id>` — no query string or credentials. |
 | `name` | Label in the embed's header. Defaults to `id`. |
 | `mention` | Optional ping, same syntax as a source `mention`. |
-| `channel` | Optional channel id; defaults to `DISCORD_CHANNEL_ID`. |
+| `channel` | **Required.** Channel id these updates go to. Rooms never fall back to `DISCORD_CHANNEL_ID`, so multiworld traffic can't land in your media channel by accident. Needs `DISCORD_BOT_TOKEN` (a webhook can only post to its own channel). |
 | `events` | Which updates to post: `items`, `goals`, `hints`, `port`. All by default. |
+
+A room without a `channel` is a config error, not a fallback: the bot refuses to
+start the check rather than posting into `DISCORD_CHANNEL_ID`, so a room block copied
+from the example can never spill into the media channel.
 
 What lands in Discord: items received since the last check (with the item, the
 receiver, the location and who found it), players reaching their goal, new hints,
