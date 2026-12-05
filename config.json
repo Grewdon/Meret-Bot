@@ -52,13 +52,6 @@
       "mention": ["<@&653323592364195859>"]
     },
     {
-      "id": "instagram",
-      "kind": "social",
-      "enabled": false,
-      "name": "Instagram",
-      "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=grewdon_gg21&format=Atom"
-    },
-    {
       "id": "bluesky",
       "kind": "social",
       "name": "Bluesky",

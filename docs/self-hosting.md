@@ -144,7 +144,7 @@ INTERVAL=120 bash bin/watch.sh   # loops forever; also honours STATE= and NODE_B
 - Never let two runs overlap: both read the state file and can both post the same
   item. Gateway mode runs its own checks one at a time, so don't also point a cron
   or a second container at the same state file.
-- The 5-minute default is gentle on the free X and Instagram bridges; 120 seconds
+- The 5-minute default is gentle on the free X bridge; 120 seconds
   works fine if you want alerts sooner.
 - Now that the tokens live on your server, rotate the bot token and the Twitch
   client secret, and keep `.env` out of git (it already is).

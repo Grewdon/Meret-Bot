@@ -52,7 +52,6 @@ anything, run the workflow with the **dry_run** input checked and read the log.
     { "id": "twitch", "kind": "twitch", "name": "Twitch", "handle": "yourtwitchlogin", "mention": ["<@&ROLE_ID>"] },
     { "id": "youtube", "kind": "youtube", "name": "YouTube", "handle": "@yourchannel", "mention": ["<@&ROLE_ID>"] },
     { "id": "x", "kind": "social", "name": "X", "url": "https://fxtwitter.com/yourxhandle/feed.xml" },
-    { "id": "instagram", "kind": "social", "name": "Instagram", "url": "https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=yourinstagram&format=Atom" },
     { "id": "bluesky", "kind": "social", "name": "Bluesky", "url": "https://bsky.app/profile/you.bsky.social/rss" }
   ]
 }
@@ -83,14 +82,13 @@ default per-source cap.
 | Twitch (live alerts) | `"kind": "twitch", "handle": "yourlogin"` plus the Twitch credentials below. |
 | YouTube | `"kind": "youtube", "handle": "@yourchannel"`. No API key needed. |
 | X (Twitter) | `https://fxtwitter.com/<handle>/feed.xml` |
-| Instagram | `https://rss-bridge.org/bridge01/?action=display&bridge=InstagramBridge&context=Username&u=<user>&format=Atom` — **currently broken**: the bridge's own error is `instagram.com/<user>/embed/ resulted in 302 Found`, because Instagram now redirects that page. The Instagram source is parked with `"enabled": false` until there is a feed that works. |
 | Bluesky | `https://bsky.app/profile/<handle>/rss` |
 | Anything else | Any RSS/Atom URL you already have: a blog's `/feed`, a podcast, a newsletter. |
 
-X and Instagram have no official feeds, so the URLs above go through two free
-public bridges. Both work today but they are volunteers' services: if one starts
-answering an error, the run logs will say so and the other sources keep working.
-If you'd rather not depend on them, point the `url` at any feed you control.
+X has no official feed, so its URL goes through a free public bridge (FxTwitter). It
+works today, but it is a volunteer service: if it starts answering an error, the run
+logs will say so and the other sources keep working. If you'd rather not depend on
+it, point the `url` at any feed you control.
 
 When a bridge breaks for good, setting `"enabled": false` on that source keeps the
 rest of the check green — the run logs `disabled in config.json; skipped` for it
@@ -214,8 +212,7 @@ Two small top-level blocks keep a deployment honest. Both are optional.
   week otherwise.
 - **`alerts`** counts consecutive failures per source in `state.json` and posts once
   when a source has failed `after` checks in a row (with the last error), and once when
-  it answers again. A dead X or Instagram bridge would otherwise be a warning in a log
-  nobody reads.
+  it answers again. A dead X bridge would otherwise be a warning in a log nobody reads.
 
 ### Posting as the bot, or as a webhook
 
@@ -420,9 +417,9 @@ an announcement.
   say when a stream actually goes live — that's why precise live alerts use Twitch.
 - Feeds update at their own pace; a brand-new post can take a few minutes to appear
   even if you run the bot immediately.
-- The X and Instagram rows use free third-party bridges (FxTwitter and RSS-Bridge).
-  They can go down or start rate-limiting without notice; a failed source only logs a
-  warning and the rest keep running (and now alerts you after a few in a row).
+- The X row uses a free third-party bridge (FxTwitter). It can go down or start
+  rate-limiting without notice; a failed source only logs a warning and the rest keep
+  running (and now alerts you after a few in a row).
 - Shadow mode, escalation strikes and `/meret` overrides live in memory and in
   `runtime-overrides.json`; a fresh host without that file starts from `config.json`.
 
