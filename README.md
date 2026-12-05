@@ -191,6 +191,24 @@ the post are the ones notified:
 - The bot needs *Mention Everyone* in the channel to ping a role that is set to
   not-mentionable. Roles marked mentionable need no extra permission.
 
+### Feed failures and the heartbeat
+
+Two small top-level blocks keep a deployment honest. Both are optional.
+
+```json
+"heartbeat": { "channel": "123456789012345678", "hours": 12 },
+"alerts": { "channel": "123456789012345678", "after": 3 }
+```
+
+- **`heartbeat`** posts one message and then edits that same message every `hours`,
+  showing state, presence, uptime, the moderation mode and the last feed check. If it
+  stops changing, the bot is down: a phone that Doze froze looks exactly like a quiet
+  week otherwise.
+- **`alerts`** counts consecutive failures per source in `state.json` and posts once
+  when a source has failed `after` checks in a row (with the last error), and once when
+  it answers again. A dead X or Instagram bridge would otherwise be a warning in a log
+  nobody reads.
+
 ### Posting as the bot, or as a webhook
 
 By default alerts are sent over the Discord REST API as your bot, so they carry its
@@ -220,11 +238,16 @@ working while the machine running Meret is asleep.
 ```bash
 DISCORD_GUILD_ID=123456789012345678 bun run moderate:setup --dry-run   # show the rules
 DISCORD_GUILD_ID=123456789012345678 bun run moderate:setup --apply     # create or update them
+DISCORD_GUILD_ID=123456789012345678 bun run moderate:setup --check     # exit 1 on drift
 ```
 
 The rules are named `Meret: …`, so re-running the command updates them in place rather
 than adding duplicates. The bot needs **Manage Server** in that guild (re-invite it with
 *Manage Server* ticked). Keywords come from `moderation.blockedWords` in `config.json`.
+
+`--check` compares what Discord has with what the script wants and exits non-zero when
+a rule is missing, switched off or changed — which is how a rule someone toggled off in
+*Server Settings → AutoMod* gets noticed. Schedule it, or run it after any staff change.
 
 ### Live filtering (Meret reads each message)
 
@@ -244,6 +267,9 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
   "maxCapsPercent": 70,
   "maxEmoji": 12,
   "spam": { "repeatCount": 4, "windowSeconds": 20 },
+  "dmOffender": true,
+  "escalation": { "steps": [10, 60, 1440] },
+  "raid": { "enabled": true },
   "exemptUsers": ["123456789012345678"],
   "exemptRoles": ["123456789012345678"],
   "exemptChannels": ["123456789012345678"]
@@ -254,7 +280,7 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
 | --- | --- | --- |
 | `enabled` | `true` when the block exists | Turn the block back off without deleting it. `MODERATION=0` does the same from the environment. |
 | `logChannel` | *(none)* | Channel that gets one embed per action. Leave empty to only log. |
-| `action` | `delete` | `delete` or `timeout` (delete plus `timeoutMinutes`, 1–10080). |
+| `action` | `delete` | `delete`, `timeout` (delete plus `timeoutMinutes`, 1–10080) or `shadow` (report what it would remove, change nothing). |
 | `blockInvites` | `true` | Delete `discord.gg/…` and `discord.com/invite/…` links. |
 | `blockedWords` | `[]` | Case-insensitive substrings. Also used by `moderate:setup`. |
 | `regex` | `[]` | Extra patterns, matched case-insensitively. |
@@ -262,6 +288,9 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
 | `maxCapsPercent` / `maxCapsLength` | `70` / `12` | Shouting, once the message has at least that many letters. |
 | `maxEmoji` | `12` | Unicode and custom emoji combined. |
 | `spam` | `4` per `20s` | The same message that many times in that window. |
+| `dmOffender` | `false` | DM the member the reason, so a removal is not just silence. |
+| `escalation` | *(off)* | `{ "steps": [10, 60, 1440] }`: timeout minutes for the 1st, 2nd and 3rd offence within `resetHours` (default 24). Turning it on applies timeouts even with `action: "delete"`. |
+| `raid` | *(off)* | `{ "enabled": true }` reports a burst of recently joined members posting at once. It never deletes: `members` (5), `windowSeconds` (60) and `tenureHours` (24) describe the burst. |
 | `exemptUsers` | `[]` | Member ids never touched. |
 | `exemptRoles` | `[]` | Manual override: role ids whose members are never touched. Roles carrying **Administrator** or **Manage Guild** are skipped automatically (see below), so this is only needed for other trusted roles, such as a trial-mod role with no permissions. |
 | `exemptChannels` | `[]` | Channel ids never read (bot-log channels, staff rooms). |
@@ -285,6 +314,52 @@ moderating and re-reads it every 10 minutes, so a new admin role needs no config
 While a guild's role list has never been read — the first message after a restart, or a
 request that failed — nothing is moderated there, so an admin cannot be caught by
 mistake; the log warns when that happens.
+
+#### Try it in shadow mode first
+
+Set `"action": "shadow"` and the bot does everything except act: the message stays up,
+nobody is timed out, and the log channel gets an amber embed saying what it would have
+removed and why. Run it for a week on real chatter, tune `maxEmoji` and friends until
+the reports are all things you agree with, then switch to `delete`. Shadow mode also
+never DMs anyone.
+
+#### Edited messages
+
+An edit is judged exactly like a new message, so a harmless message edited into an
+invite or a slur does not slip past. Edits are marked "edited message" in the log and
+are not counted by the repeat tracker.
+
+#### Telling the member why, and escalating
+
+With `dmOffender` the member gets a short DM naming the rule and, if there is one, the
+timeout. Closed DMs are logged and otherwise ignored. `escalation` replaces the fixed
+timeout with a ladder: the first offence in `resetHours` gets `steps[0]` minutes, the
+second `steps[1]`, and so on, capped at a week. Strike counts are in memory, so a
+restart forgives.
+
+#### Raid watch
+
+When `raid.enabled` is on, Meret also watches for a burst of messages from members who
+joined within `tenureHours` of posting. Five such members in a minute produces one
+amber "possible raid" embed in `logChannel` listing them, with a cooldown so a long
+burst reports once. It deletes nothing — a friendly influx looks the same from here.
+
+### `/meret` commands
+
+Staff with *Administrator* or *Manage Server* can retune the bot from Discord instead of
+editing `config.json` on a phone:
+
+| Command | What it does |
+| --- | --- |
+| `/meret status` | Connection state, presence, moderation mode, current limits, how many staff roles are known, and the last feed check. |
+| `/meret exempt-role action:add role:@Role` | Never action members with that role (also `action:remove`). |
+| `/meret threshold setting:mentions value:8` | Change the mention, emoji or repeat limit. |
+
+Replies are ephemeral. Changes apply immediately and are saved to
+`runtime-overrides.json` beside the state file, so they survive a restart and a
+redeploy; `config.json` stays the source of truth for everything else. The command is
+registered when the gateway starts, and Discord can take up to an hour to show a global
+command the first time.
 
 ## Running it locally
 
@@ -315,6 +390,11 @@ plain loop and cron setups, see [docs/self-hosting.md](docs/self-hosting.md).
 - `src/twitch.js` — Twitch Helix live-status checks.
 - `src/discord.js` — builds the embeds, posts and edits them (with rate-limit retries).
 - `src/archipelago.js` — reads Archipelago room/tracker data and diffs it between runs.
+- `src/gateway.js` — holds the gateway connection, applies moderation, heartbeats.
+- `src/moderation.js` — the rule checks, with no Discord calls in them.
+- `src/staff.js` — who runs the guild, read from its roles.
+- `src/raid.js`, `src/strikes.js`, `src/heartbeat.js`, `src/commands.js` — raid bursts,
+  repeat-offence ladder, the alive message and `/meret`.
 - `state.json` — ids already announced plus the live message being tracked, committed
   back by the workflow.
 
@@ -334,7 +414,9 @@ an announcement.
   even if you run the bot immediately.
 - The X and Instagram rows use free third-party bridges (FxTwitter and RSS-Bridge).
   They can go down or start rate-limiting without notice; a failed source only logs a
-  warning and the rest keep running.
+  warning and the rest keep running (and now alerts you after a few in a row).
+- Shadow mode, escalation strikes and `/meret` overrides live in memory and in
+  `runtime-overrides.json`; a fresh host without that file starts from `config.json`.
 
 ## Troubleshooting
 
@@ -346,3 +428,5 @@ an announcement.
 | Workflow fails at the commit step | *Settings → Actions → General → Workflow permissions* must allow read **and write**. |
 | Nothing posted after the first run | The first run only records existing items; you get alerts from the next new post on. |
 | Twitch warning about credentials | Add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, or remove the Twitch source. |
+| `/meret` does not appear | Global commands can take an hour; check the log for `[commands] /meret registered`. |
+| A staff member was actioned | Their role must carry *Administrator* or *Manage Guild*, or add it with `/meret exempt-role`. |
