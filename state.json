@@ -23,7 +23,7 @@
         "yt:video:MQB8tp6u1W8",
         "yt:video:dKJZK0EaN_8"
       ],
-      "checkedAt": "2026-12-06T18:56:56.627Z",
+      "checkedAt": "2026-12-07T01:07:02.702Z",
       "failures": 0,
       "lastError": null
     },
@@ -121,8 +121,8 @@
         "https://x.com/Grewdon_GG21/status/1554896358007459842"
       ],
       "checkedAt": "2026-12-06T18:57:01.336Z",
-      "failures": 0,
-      "lastError": null
+      "failures": 1,
+      "lastError": "HTTP 404 Not Found from https://fxtwitter.com/Grewdon_GG21/feed.xml"
     },
     "instagram": {
       "seen": [
@@ -134,7 +134,7 @@
       "seen": [
         "at://did:plc:4qit4ydsfrt6yajnzbdrdf2r/app.bsky.feed.post/3lev6cmlwpk2o"
       ],
-      "checkedAt": "2026-12-06T18:57:01.890Z",
+      "checkedAt": "2026-12-07T01:07:06.700Z",
       "failures": 0,
       "lastError": null
     }
