@@ -1,11 +1,12 @@
 #!/usr/bin/env node
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { fetchFeed, resolveYoutubeChannelId, youtubeFeedUrl } from "./feed.js";
 import { fetchTwitchLive, twitchCredentials } from "./twitch.js";
 import { buildLiveEndedMessage, buildMessage, buildTestMessage, deliver, editMessage } from "./discord.js";
-import { buildArchipelagoMessage, describeEvents, diffRoom, readRoom } from "./archipelago.js";
+import { ROOM_EVENTS, buildArchipelagoMessage, describeEvents, diffRoom, parseRoomUrl, readRoom } from "./archipelago.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
 import { log, truncate, warn } from "./util.js";
 
@@ -276,6 +277,48 @@ function buildSourceAlert(config, broken, healed) {
   };
 }
 
+/**
+ * The bookkeeping file /meret writes its changes to, beside the state file. Only the room
+ * is read here; the moderation settings in it are the gateway's business.
+ */
+function overridesFileFor(statePath) {
+  return path.join(path.dirname(statePath), "runtime-overrides.json");
+}
+
+/**
+ * A room saved with /meret room wins over config.json, so the room can change from
+ * Discord at any time without a commit or a redeploy.
+ */
+async function applyRoomOverride(config, statePath) {
+  let saved;
+  try {
+    saved = JSON.parse(await readFile(overridesFileFor(statePath), "utf8"));
+  } catch {
+    return;
+  }
+
+  const room = saved?.archipelago;
+  if (!room?.url) return;
+
+  try {
+    const target = parseRoomUrl(room.url);
+    const events = Array.isArray(room.events) ? room.events.filter((entry) => ROOM_EVENTS.includes(entry)) : [];
+    config.archipelago = [
+      {
+        id: String(room.id ?? "grewdon-room"),
+        url: target.url,
+        name: String(room.name ?? "Archipelago room"),
+        mentions: Array.isArray(room.mentions) ? room.mentions : [],
+        channel: String(room.channel ?? ""),
+        events: events.length ? events : [...ROOM_EVENTS],
+      },
+    ];
+    log(`[archipelago] using the room set with /meret: ${target.url}`);
+  } catch (error) {
+    warn(`[archipelago] the saved room did not work (${error.message}); using config.json`);
+  }
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -301,6 +344,7 @@ async function main() {
   }
 
   const statePath = args.state ? path.resolve(args.state) : path.join(ROOT, "state.json");
+  await applyRoomOverride(config, statePath);
   const state = await loadState(statePath);
 
   const sources = args.source
