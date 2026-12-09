@@ -16,8 +16,12 @@ import { fileURLToPath } from "node:url";
 process.env.DISCORD_TOKEN_FILE ||= fileURLToPath(new URL("./meret-token", import.meta.url));
 process.env.TWITCH_CREDENTIALS_FILE ||= fileURLToPath(new URL("./meret-twitch", import.meta.url));
 
-// "Do not disturb": the reason this entry point also sets a default presence. Change it
-// here, or set PRESENCE_STATUS in the environment on a host that has room for it.
+// The presence, because this entry point also stands in for the settings a host like
+// Sillydev has no field for. Type 3 is "Watching", so the two lines below read as
+// "Watching the Troupe" under the bot's name. Change them here, or set the same variables
+// in the environment on a host that has room for them.
 process.env.PRESENCE_STATUS ||= "dnd";
+process.env.PRESENCE_ACTIVITY ||= "the Troupe";
+process.env.PRESENCE_ACTIVITY_TYPE ||= "3";
 
 await import("./src/gateway.js");
