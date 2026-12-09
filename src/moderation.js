@@ -54,6 +54,21 @@ export class FloodTracker {
 }
 
 /**
+ * What the gateway has actually read since it started, so /meret status can say whether
+ * messages arrive with text. A bot whose Message Content intent is off sees empty
+ * messages, and the only symptom of that is silence.
+ */
+export const readStats = { messages: 0, withText: 0, lastAt: null };
+
+/** Counts one guild message from a person; bots do not count. */
+export function noteMessage(message) {
+  if (!message || message.author?.bot) return;
+  readStats.messages += 1;
+  readStats.lastAt = new Date().toISOString();
+  if (typeof message.content === "string" && message.content.trim()) readStats.withText += 1;
+}
+
+/**
  * The first broken rule for one message, or null. `rules` is config.json's moderation
  * block as normalised by src/config.js; `flood` tracks repeats and may be omitted.
  * `staff` is an optional src/staff.js watch: it answers whether the sender runs the
@@ -62,6 +77,7 @@ export class FloodTracker {
 export function checkMessage(message, rules, flood, staff) {
   const content = typeof message?.content === "string" ? message.content : "";
   const authorId = message?.author?.id ?? "";
+  if (authorId) noteMessage(message);
   if (!rules?.enabled || !authorId || !content.trim()) return null;
   // Never act on other bots (that includes this one's own alerts), on exempt members,
   // on members holding an exempt role, or in exempt channels.
