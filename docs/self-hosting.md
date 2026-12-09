@@ -57,6 +57,43 @@ To run one poll and exit instead — for example from an external scheduler:
 docker compose run --rm meret node src/index.js
 ```
 
+## Botkeep
+
+Botkeep runs a repository behind a runtime profile: no Dockerfile and no build command.
+The free plan gives one server with 512 MB of RAM, 50% CPU and 1 GB of persistent
+storage. It needs no card, has no idle sleep and no renewal timer. It is a beta, so it
+has no uptime SLA.
+
+1. **New server → Node.js.** In the creation form pick the newest Node listed. Gateway
+   mode needs **Node 22 or newer** for the built-in WebSocket. If only Node 20 is offered,
+   choose **Bun** instead and use `bun src/gateway.js` as the start command.
+2. **Source: GitHub →** `Grewdon/Meret-Bot`, branch `main`. Leave the project root empty:
+   `package.json` sits at the repository root, and its `start` script already runs
+   `node src/gateway.js`.
+3. **Start command:** `npm start`. There are no dependencies, so no lockfile is needed.
+4. **Environment:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `STATE=data/state.json`,
+   `INTERVAL=300`, and `PRESENCE_ACTIVITY=the troupe` if you want text under the name.
+   `DISCORD_TOKEN_FILE` needs no change: its default `/root/meret-token` cannot be read
+   here, so the token comes from the environment. No Twitch values are needed while
+   `twitch` is `enabled: false` in `config.json`.
+5. **Start the server** and open **Console**. You should see the presence line and then a
+   feed check. The first check on an empty state records what is already there and posts
+   nothing.
+
+No port and no domain are needed: the bot only makes outbound connections. If the profile
+hands it a `PORT` it also answers `/health`, which does no harm.
+
+The 1 GB of storage is persistent, so `data/state.json` survives a restart. Keep it out of
+the project root, because the GitHub tab can apply repository updates over those files.
+
+Switch the GitHub Actions schedule off first (repo → *Actions* → *Social alerts* →
+*Disable workflow*). The bot keeps its own state, so if both run they each announce the
+same new post.
+
+Botkeep's security page says secrets can be read by authorised infrastructure
+administrators, so the bot token is visible to them, as it would be on any host. Rotate
+the token if you stop trusting the host.
+
 ## Homedroid (Android phone)
 
 Homedroid deploys from git and hands the app a `$PORT`, which gateway mode is happy
