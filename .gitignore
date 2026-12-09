@@ -4,3 +4,6 @@ node_modules/
 .DS_Store
 meret-token
 meret-twitch
+
+# Archipelago mode's downloaded companion and its Archipelago install.
+.ast/

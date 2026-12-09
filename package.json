@@ -12,6 +12,7 @@
     "poll": "node src/index.js",
     "dry": "node src/index.js --dry-run",
     "test-alert": "node src/index.js --test",
-    "moderate:setup": "node scripts/automod-setup.js"
+    "moderate:setup": "node scripts/automod-setup.js",
+    "ast:setup": "node scripts/ast-setup.js"
   }
 }
