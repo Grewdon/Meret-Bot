@@ -9,8 +9,12 @@
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { ROOM_EVENTS, parseRoomUrl } from "./archipelago.js";
+import { loadConfig } from "./config.js";
 
 const API = "https://discord.com/api/v10";
+const CONFIG_FILE = fileURLToPath(new URL("../config.json", import.meta.url));
 
 /** Administrator and Manage Guild: who may retune the bot. */
 const STAFF_PERMISSIONS = (1n << 3n) | (1n << 5n);
@@ -66,6 +70,36 @@ export const COMMANDS = [
             ],
           },
           { type: 4, name: "value", description: "The new limit", required: true },
+        ],
+      },
+      {
+        type: 1,
+        name: "room",
+        description: "Follow a different Archipelago room, or stop following one",
+        options: [
+          {
+            type: 3,
+            name: "action",
+            description: "Follow a room (default) or stop following the current one",
+            required: false,
+            choices: [
+              { name: "follow", value: "follow" },
+              { name: "stop", value: "stop" },
+            ],
+          },
+          {
+            type: 3,
+            name: "url",
+            description: "The room page, https://archipelago.gg/room/<id>",
+            required: false,
+          },
+          {
+            type: 7,
+            name: "channel",
+            description: "Where the updates go (default: the channel in use now)",
+            required: false,
+          },
+          { type: 3, name: "name", description: "Label in the embed header", required: false },
         ],
       },
     ],
@@ -187,6 +221,72 @@ export function createCommandHandler({
     return `${moderation.maxMentions} mentions, ${moderation.maxEmoji} emoji, ${moderation.spam.repeatCount} repeats in ${moderation.spam.windowSeconds}s`;
   }
 
+  /**
+   * The room the next check will follow: the one saved with /meret, else the first one in
+   * config.json. Reading config.json here keeps the reply honest on a fresh host.
+   */
+  async function activeRoom() {
+    if (overrides.archipelago?.url) return { ...overrides.archipelago, source: "set with /meret" };
+    try {
+      const config = await loadConfig(CONFIG_FILE);
+      const room = config.archipelago?.[0];
+      if (room) return { ...room, source: "from config.json" };
+    } catch {
+      // A broken config.json is reported by the checks themselves.
+    }
+    return null;
+  }
+
+  async function handleRoom(interaction, values) {
+    if (values.action === "stop") {
+      delete overrides.archipelago;
+      await persist?.(overrides);
+      await reply(
+        interaction,
+        "Meret no longer follows an Archipelago room. Start again with `/meret room url:<link>`.",
+      );
+      return;
+    }
+
+    let target;
+    try {
+      target = parseRoomUrl(values.url);
+    } catch (error) {
+      await reply(interaction, `That room link ${error.message}`);
+      return;
+    }
+
+    const current = await activeRoom();
+    const channel = String(values.channel ?? "").trim() || String(current?.channel ?? "");
+    if (!/^\d{5,25}$/.test(channel)) {
+      await reply(
+        interaction,
+        "I need the channel for this room: `/meret room url:<link> channel:<#channel>`.",
+      );
+      return;
+    }
+
+    overrides.archipelago = {
+      id: current?.id ?? "grewdon-room",
+      url: target.url,
+      name: String(values.name ?? "").trim() || current?.name || "Archipelago room",
+      channel,
+      events: Array.isArray(current?.events) && current.events.length ? [...current.events] : [...ROOM_EVENTS],
+      mentions: Array.isArray(current?.mentions) ? [...current.mentions] : [],
+    };
+    await persist?.(overrides);
+    log(`[commands] room set to ${target.url} for channel ${channel}`);
+    await reply(
+      interaction,
+      [
+        `Following ${target.url} now, and posting to <#${channel}>.`,
+        "The next check records where the room stands and posts nothing, so its backlog is not dumped.",
+        "After that it posts new items, finished goals, new hints and a port change.",
+        "This is saved beside the state file, so a restart or redeploy keeps it.",
+      ].join("\n"),
+    );
+  }
+
   async function handle(interaction) {
     if (interaction?.type !== 2) return;
     const { name, values } = parse(interaction);
@@ -194,6 +294,11 @@ export function createCommandHandler({
     log(`[commands] /meret ${name} from ${who}`);
     if (!mayUse(interaction)) {
       await reply(interaction, "Only Administrators and Manage Server holders can use /meret.");
+      return;
+    }
+    // A room is not a moderation setting, so it works with moderation turned off too.
+    if (name === "room") {
+      await handleRoom(interaction, values);
       return;
     }
     if (!moderation) {
@@ -204,6 +309,7 @@ export function createCommandHandler({
     if (name === "status") {
       const live = status?.() ?? {};
       const cached = Array.isArray(live.staff) ? live.staff[0] : null;
+      const room = await activeRoom();
       await reply(
         interaction,
         [
@@ -213,6 +319,9 @@ export function createCommandHandler({
           cached
             ? `staff: ${cached.roles} role(s) with Administrator or Manage Guild (read ${cached.ageSeconds}s ago)`
             : "staff: role list not read yet",
+          room
+            ? `room: ${room.url} → <#${room.channel}> (${room.source})`
+            : "room: none — set one with /meret room url:<link>",
           live.lastCheck
             ? `last feed check: ${live.lastCheck.finishedAt} (exit ${live.lastCheck.code})`
             : "last feed check: none yet",
