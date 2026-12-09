@@ -6,6 +6,7 @@
  *   GET /api/room_status/<room>      players, tracker id, port, last activity
  *   GET /api/tracker/<tracker>       received items, checks, hints, goals
  *   GET /api/static_tracker/<tracker> location totals and the datapackage (names)
+ *   GET /api/datapackage/<checksum>  the item and location names, when not included
  *
  * There is no game connection here: an item arrives in Discord on the next poll
  * after the WebHost has written it (its tracker data is cached for a minute).
@@ -209,6 +210,40 @@ function buildSnapshot({ status, runtime, statics, tracker }) {
   };
 }
 
+/**
+ * The static tracker carries only each game's datapackage checksum, and the name tables
+ * live at /api/datapackage/<checksum>. Without them every item would post as "#3550",
+ * so fetch the tables for the games that are missing them. A failure is not fatal: raw
+ * ids still post, and the next check tries again.
+ */
+async function hydrateNames(base, statics) {
+  const datapackage = statics?.datapackage;
+  if (!datapackage || typeof datapackage !== "object") return;
+
+  const pending = [];
+  for (const pack of Object.values(datapackage)) {
+    if (!pack || typeof pack !== "object") continue;
+    const checksum = String(pack.checksum ?? "").trim();
+    if (!checksum) continue;
+    const items = Object.keys(pack.item_name_to_id ?? {}).length;
+    const locations = Object.keys(pack.location_name_to_id ?? {}).length;
+    if (items && locations) continue;
+    pending.push({ pack, checksum });
+  }
+
+  await Promise.all(
+    pending.map(async ({ pack, checksum }) => {
+      try {
+        const full = await fetchJson(`${base}/api/datapackage/${encodeURIComponent(checksum)}`, "the name list");
+        if (full?.item_name_to_id) pack.item_name_to_id = full.item_name_to_id;
+        if (full?.location_name_to_id) pack.location_name_to_id = full.location_name_to_id;
+      } catch {
+        // Names are a nicety; the ids in the message still make sense.
+      }
+    }),
+  );
+}
+
 /** Reads one room's current state: room status, tracker and static tracker. */
 export async function readRoom(room) {
   const target = parseRoomUrl(room.url);
@@ -220,6 +255,7 @@ export async function readRoom(room) {
     fetchJson(`${target.base}/api/tracker/${tracker}`, "the room tracker"),
     fetchJson(`${target.base}/api/static_tracker/${tracker}`, "the room's static tracker"),
   ]);
+  await hydrateNames(target.base, statics);
   return buildSnapshot({ status, runtime, statics, tracker });
 }
 

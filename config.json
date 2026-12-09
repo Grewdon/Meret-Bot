@@ -32,7 +32,7 @@
     {
       "id": "twitch",
       "kind": "twitch",
-      "enabled": true,
+      "enabled": false,
       "name": "Twitch",
       "handle": "grewdon_gg21",
       "mention": ["<@&632713087664914501>"]
@@ -57,6 +57,15 @@
       "name": "Bluesky",
       "url": "https://bsky.app/profile/grewdon.bsky.social/rss",
       "mention": ["<@&1565240024323203112>"]
+    }
+  ],
+  "archipelago": [
+    {
+      "id": "grewdon-room",
+      "url": "https://archipelago.gg/room/lB7QmdvDRByj9QvloDV-1g",
+      "name": "Grewdon's multiworld",
+      "channel": "1578644177795682394",
+      "events": ["items", "goals", "hints", "port"]
     }
   ]
 }
