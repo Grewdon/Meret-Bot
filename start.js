@@ -16,4 +16,8 @@ import { fileURLToPath } from "node:url";
 process.env.DISCORD_TOKEN_FILE ||= fileURLToPath(new URL("./meret-token", import.meta.url));
 process.env.TWITCH_CREDENTIALS_FILE ||= fileURLToPath(new URL("./meret-twitch", import.meta.url));
 
+// "Do not disturb": the reason this entry point also sets a default presence. Change it
+// here, or set PRESENCE_STATUS in the environment on a host that has room for it.
+process.env.PRESENCE_STATUS ||= "dnd";
+
 await import("./src/gateway.js");
