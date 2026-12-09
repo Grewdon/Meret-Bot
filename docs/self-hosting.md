@@ -57,40 +57,6 @@ To run one poll and exit instead — for example from an external scheduler:
 docker compose run --rm meret node src/index.js
 ```
 
-## Railway
-
-Railway builds the `Dockerfile` in this repo, so there is nothing to install and no
-build command to set. The free plan gives $5 of usage a month, which is more than a
-bot this size uses. `railway.json` pins the builder to that Dockerfile and makes a
-crashed process restart.
-
-1. **New Project → Deploy from GitHub repo →** `Grewdon/Meret-Bot`.
-2. **Variables:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, and
-   `TWITCH_CLIENT_ID` + `TWITCH_CLIENT_SECRET` if a Twitch source is on. `STATE`
-   (`/data/state.json`) and `INTERVAL` (300) are already set in the Dockerfile.
-3. **Volume:** right-click the service → *Attach volume* → mount path `/data`. Without
-   it `state.json` lives in the container and is lost on the next deploy, which forgets
-   the live card it was editing.
-4. **Keep replicas at 1.** Two copies share no state and would each post the same item.
-5. **Networking:** leave it off. The bot only makes outbound connections, so no domain
-   is needed. Generate one if you want to open `/health` in a browser.
-6. **Logs** show the presence line and every check, like `docker compose logs -f`.
-
-Switch the GitHub Actions schedule off first (repo → *Actions* → *Social alerts* →
-*Disable workflow*). Actions and Railway keep separate `state.json` files, so if both
-run they each announce the same new post. A fresh volume starts empty, and the first
-check on Railway only records what is already there instead of posting it, so nothing
-from the Actions state repeats.
-
-Railway stops a service that has had no traffic for a while. A held gateway connection
-counts as traffic, so the bot stays up; the `heartbeat` message in `config.json` is how
-you see that it did. If the heartbeat stops changing, check the deploy logs first.
-
-The file fallbacks below are for hosts like the phone, where the environment editor is
-awkward. On Railway put the values in *Variables*; the defaults `/root/meret-token` and
-`/root/meret-twitch` do not exist there, so an empty or missing file just falls back to
-the environment.
-
 ## Homedroid (Android phone)
 
 Homedroid deploys from git and hands the app a `$PORT`, which gateway mode is happy
