@@ -75,9 +75,12 @@ does not sleep when idle. The tier is paid for by adverts on its site.
    dependencies to install.
 4. **Environment:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`,
    `STATE=/home/container/meret-state.json` and `INTERVAL=300`. The default token file
-   `/root/meret-token` cannot be read here, so the token must come from the environment.
-   Sillydev's own guide says to set these in the server's settings and then restart. An
-   uploaded `.env` only works with the Bun runtime, which reads it by itself; Node does not.
+   `/root/meret-token` belongs to the phone and cannot be read here. To use a token file
+   instead of the environment, make one at a path inside the server, for example
+   `/home/container/meret-token`, and set `DISCORD_TOKEN_FILE` to that same path; the file
+   wins over `DISCORD_BOT_TOKEN`, so keep only one of them in use. Sillydev's own guide says
+   to set these in the server's settings and then restart. An uploaded `.env` only works
+   with the Bun runtime, which reads it by itself; Node does not.
 5. **Start** the server and read the console. You should see the presence line and then a feed
    check. The first check on an empty state records what is already there and posts nothing.
 
