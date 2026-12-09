@@ -12,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ROOM_EVENTS, parseRoomUrl } from "./archipelago.js";
 import { loadConfig } from "./config.js";
+import { readStats } from "./moderation.js";
 
 const API = "https://discord.com/api/v10";
 const CONFIG_FILE = fileURLToPath(new URL("../config.json", import.meta.url));
@@ -316,6 +317,10 @@ export function createCommandHandler({
           `**Meret** — ${live.state ?? "unknown"}${live.presence ? `, presence \`${live.presence}\`` : ""}`,
           `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} exempt role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
           `limits: ${thresholdLine()}`,
+          `messages read: ${readStats.messages} (${readStats.withText} with text)` +
+            (readStats.messages > 0 && readStats.withText === 0
+              ? " — no text is arriving, so turn on the Message Content intent in the Developer Portal"
+              : ""),
           cached
             ? `staff: ${cached.roles} role(s) with Administrator or Manage Guild (read ${cached.ageSeconds}s ago)`
             : "staff: role list not read yet",
