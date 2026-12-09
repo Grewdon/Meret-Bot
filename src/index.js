@@ -5,7 +5,15 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { fetchFeed, resolveYoutubeChannelId, youtubeFeedUrl } from "./feed.js";
 import { fetchTwitchLive, twitchCredentials } from "./twitch.js";
-import { buildLiveEndedMessage, buildMessage, buildTestMessage, deliver, editMessage } from "./discord.js";
+import {
+  buildLiveEndedMessage,
+  buildMessage,
+  buildTestMessage,
+  deliver,
+  editMessage,
+  ensureThread,
+  unarchiveThread,
+} from "./discord.js";
 import { ROOM_EVENTS, buildArchipelagoMessage, describeEvents, diffRoom, parseRoomUrl, readRoom } from "./archipelago.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
 import { log, truncate, warn } from "./util.js";
@@ -217,8 +225,32 @@ async function runArchipelago(rooms, { state, config, args, pending, failures })
     const previous = state.archipelago.rooms[room.id] ?? null;
     const diff = diffRoom(snapshot, previous);
 
+    // A different tracker id is a different room, so its thread is not the one we used.
+    const sameRoom = Boolean(previous?.tracker) && previous.tracker === snapshot.tracker;
+    let threadId = sameRoom ? previous?.threadId ?? null : null;
+    let threadOfChannel = sameRoom ? previous?.threadOfChannel ?? null : null;
+
+    // The room gets a thread of its own as soon as it is watched, so a busy multiworld
+    // cannot bury the rest of the channel. Dry runs touch nothing.
+    if (!args.dryRun && !threadId && threadOfChannel !== room.channel) {
+      try {
+        const thread = await ensureThread({ channel: room.channel, name: room.name, reuse: sameRoom });
+        threadId = thread.id;
+        threadOfChannel = room.channel;
+        log(`[${room.id}] ${thread.created ? "started" : "found"} its thread (${thread.id})`);
+      } catch (error) {
+        // Retried only when the room moves to another channel.
+        threadOfChannel = room.channel;
+        warn(`[${room.id}] could not use a thread (${error.message}); posting in the channel`);
+      }
+    }
+
+    const remember = (next) => {
+      state.archipelago.rooms[room.id] = { ...next, threadId, threadOfChannel };
+    };
+
     if (!diff.seeded) {
-      state.archipelago.rooms[room.id] = diff.state;
+      remember(diff.state);
       seeded += 1;
       log(`[${room.id}] first run for this room: recorded ${snapshot.slots.length} slot(s) without announcing`);
       continue;
@@ -226,23 +258,29 @@ async function runArchipelago(rooms, { state, config, args, pending, failures })
 
     const message = buildArchipelagoMessage(room, diff.events, { brand: config.brand });
     if (!message) {
-      state.archipelago.rooms[room.id] = diff.state;
+      remember(diff.state);
       log(`[${room.id}] nothing new`);
       continue;
     }
 
     if (args.dryRun) {
-      state.archipelago.rooms[room.id] = diff.state;
+      remember(diff.state);
       pending.push({ source: room, message });
       log(`[${room.id}] would post an update (${describeEvents(diff.events)})`);
       continue;
     }
 
     try {
-      await deliver([message], { channel: room.channel });
-      state.archipelago.rooms[room.id] = diff.state;
+      try {
+        await deliver([message], { channel: threadId ?? room.channel });
+      } catch (error) {
+        // An archived thread rejects messages; wake it and try once more.
+        if (!threadId || !(await unarchiveThread(threadId))) throw error;
+        await deliver([message], { channel: threadId });
+      }
+      remember(diff.state);
       posts += 1;
-      log(`[${room.id}] posted an update (${describeEvents(diff.events)})`);
+      log(`[${room.id}] posted an update (${describeEvents(diff.events)})${threadId ? " in its thread" : ""}`);
     } catch (error) {
       // The state stays where it was so the next run announces these events again.
       failures.push(`${room.id}: ${error.message}`);
