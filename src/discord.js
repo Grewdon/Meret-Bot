@@ -1,5 +1,7 @@
 import { USER_AGENT, sleep, truncate } from "./util.js";
 
+const API = "https://discord.com/api/v10";
+
 const KIND_STYLE = {
   youtube: { emoji: "🎬", label: "New YouTube video", color: 0xff0033 },
   twitch: { emoji: "🔴", label: "Live now", color: 0x9146ff },
@@ -242,6 +244,59 @@ export async function editMessage(reference, message, { channel = "", env = proc
   if (result.ok) return { ok: true, missing: false };
   if (result.status === 404 || result.status === 403) return { ok: false, missing: true };
   throw new Error(`Discord rejected the edit (HTTP ${result.status}): ${truncate(result.text, 300)}`);
+}
+
+/**
+ * Finds the room's thread in `channel`, or starts one, so a busy multiworld cannot bury
+ * the rest of the channel. Channels that cannot hold threads (a DM, or a missing
+ * permission) throw, and the caller posts in the channel instead.
+ */
+export async function ensureThread({ channel, name, reuse = true, env = process.env } = {}) {
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  if (!token) throw new Error("A thread needs DISCORD_BOT_TOKEN; a webhook cannot start one.");
+  const target = { kind: "bot", token };
+  const label = truncate(String(name ?? "Archipelago room").trim() || "Archipelago room", 100);
+
+  if (reuse) {
+    const listed = await send(target, "GET", `${API}/channels/${channel}/threads/active`);
+    if (listed.ok) {
+      try {
+        const threads = JSON.parse(listed.text)?.threads ?? [];
+        const found = threads.find(
+          (thread) => thread?.id && String(thread.name ?? "").trim().toLowerCase() === label.toLowerCase(),
+        );
+        if (found) return { id: found.id, name: found.name, created: false };
+      } catch {
+        // A body we cannot read only means we start a fresh thread.
+      }
+    }
+  }
+
+  const created = await send(target, "POST", `${API}/channels/${channel}/threads`, {
+    name: label,
+    type: 11, // public thread
+    auto_archive_duration: 10080, // a week, the longest Discord allows
+  });
+  if (!created.ok) {
+    throw new Error(`Discord would not start a thread (HTTP ${created.status}): ${truncate(created.text, 200)}`);
+  }
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(created.text);
+  } catch {
+    parsed = null;
+  }
+  if (!parsed?.id) throw new Error("Discord did not return the new thread's id.");
+  return { id: parsed.id, name: parsed.name ?? label, created: true };
+}
+
+/** Wakes an archived thread: an archived thread rejects new messages. */
+export async function unarchiveThread(threadId, { env = process.env } = {}) {
+  const token = env.DISCORD_BOT_TOKEN?.trim();
+  if (!token) return false;
+  const result = await send({ kind: "bot", token }, "PATCH", `${API}/channels/${threadId}`, { archived: false });
+  return result.ok;
 }
 
 export async function deliver(messages, { dryRun = false, gapMs = 800, env = process.env, channel = "" } = {}) {
