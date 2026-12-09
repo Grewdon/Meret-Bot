@@ -6,7 +6,6 @@
  *   GET /api/room_status/<room>      players, tracker id, port, last activity
  *   GET /api/tracker/<tracker>       received items, checks, hints, goals
  *   GET /api/static_tracker/<tracker> location totals and the datapackage (names)
- *   GET /api/datapackage/<checksum>  the item and location names, when not included
  *
  * There is no game connection here: an item arrives in Discord on the next poll
  * after the WebHost has written it (its tracker data is cached for a minute).
@@ -264,7 +263,10 @@ export async function readRoom(room) {
  * the baseline, so adding a room never dumps its whole history into the channel.
  */
 export function diffRoom(snapshot, previous) {
-  const seeded = Boolean(previous && previous.slots && typeof previous.slots === "object");
+  // A different tracker id means this is not the room we recorded. Comparing slot numbers
+  // across two rooms would announce nonsense, so a new room only records its baseline.
+  const sameRoom = Boolean(previous?.tracker) && previous.tracker === snapshot.tracker;
+  const seeded = sameRoom && Boolean(previous?.slots && typeof previous.slots === "object");
   const before = seeded ? previous.slots : {};
   const knownHints = new Set(Array.isArray(previous?.hintKeys) ? previous.hintKeys : []);
   const events = { items: [], goals: [], hints: [], port: null };
