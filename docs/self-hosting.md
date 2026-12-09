@@ -57,42 +57,45 @@ To run one poll and exit instead — for example from an external scheduler:
 docker compose run --rm meret node src/index.js
 ```
 
-## Botkeep
+## Sillydev
 
-Botkeep runs a repository behind a runtime profile: no Dockerfile and no build command.
-The free plan gives one server with 512 MB of RAM, 50% CPU and 1 GB of persistent
-storage. It needs no card, has no idle sleep and no renewal timer. It is a beta, so it
-has no uptime SLA.
+Sillydev is a panel host, not a Docker host: it starts the code with one command from the
+Node.js or Bun runtime you give it, so the `Dockerfile` is not used there. A free server has
+256 MB of RAM, 25% of one core and 1 GB of disk. It needs no card, has no renewal button and
+does not sleep when idle. The tier is paid for by adverts on its site.
 
-1. **New server → Node.js.** In the creation form pick the newest Node listed. Gateway
-   mode needs **Node 22 or newer** for the built-in WebSocket. If only Node 20 is offered,
-   choose **Bun** instead and use `bun src/gateway.js` as the start command.
-2. **Source: GitHub →** `Grewdon/Meret-Bot`, branch `main`. Leave the project root empty:
-   `package.json` sits at the repository root, and its `start` script already runs
-   `node src/gateway.js`.
-3. **Start command:** `npm start`. There are no dependencies, so no lockfile is needed.
-4. **Environment:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`, `STATE=data/state.json`,
-   `INTERVAL=300`, and `PRESENCE_ACTIVITY=the troupe` if you want text under the name.
-   `DISCORD_TOKEN_FILE` needs no change: its default `/root/meret-token` cannot be read
-   here, so the token comes from the environment. No Twitch values are needed while
-   `twitch` is `enabled: false` in `config.json`.
-5. **Start the server** and open **Console**. You should see the presence line and then a
-   feed check. The first check on an empty state records what is already there and posts
-   nothing.
+1. **New server → Node.js.** On the Startup tab pick the **Node.js 22** image. Gateway mode
+   needs Node 22 or newer for its built-in WebSocket, and the other choice listed there is
+   Node.js 20.
+2. **Main file:** `src/gateway.js`. The panel starts `node /home/container/src/gateway.js`,
+   which is the entry point the Docker image uses too. Do not set it to `index.js` — that is
+   poll-only, and the bot would show as offline.
+3. **Source:** link `Grewdon/Meret-Bot` on `main` from the server's GitHub tab, or upload the
+   folder with the file manager or SFTP. Do not upload `node_modules`; there are no
+   dependencies to install.
+4. **Environment:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`,
+   `STATE=/home/container/meret-state.json` and `INTERVAL=300`. The default token file
+   `/root/meret-token` cannot be read here, so the token must come from the environment.
+   Sillydev's own guide says to set these in the server's settings and then restart. An
+   uploaded `.env` only works with the Bun runtime, which reads it by itself; Node does not.
+5. **Start** the server and read the console. You should see the presence line and then a feed
+   check. The first check on an empty state records what is already there and posts nothing.
 
-No port and no domain are needed: the bot only makes outbound connections. If the profile
-hands it a `PORT` it also answers `/health`, which does no harm.
+No port and no domain are needed: the bot only makes outbound connections. The panel gives
+the server an address and port anyway, and they do no harm. If the panel sets `PORT` the bot
+would also answer `/health` on it.
 
-The 1 GB of storage is persistent, so `data/state.json` survives a restart. Keep it out of
-the project root, because the GitHub tab can apply repository updates over those files.
+The 1 GB of disk is persistent, so `meret-state.json` survives a restart. Keep the state in its
+own file, not the `state.json` in the repository: a GitHub deploy pulls the branch and would
+otherwise bring the old GitHub Actions state back.
 
 Switch the GitHub Actions schedule off first (repo → *Actions* → *Social alerts* →
-*Disable workflow*). The bot keeps its own state, so if both run they each announce the
-same new post.
+*Disable workflow*). The bot keeps its own state, so if both run they each announce the same
+new post.
 
-Botkeep's security page says secrets can be read by authorised infrastructure
-administrators, so the bot token is visible to them, as it would be on any host. Rotate
-the token if you stop trusting the host.
+The panel is run by one small team, and its staff can reach the files and settings of your
+server, so they can read the bot token if they choose to. Rotate the token if you stop
+trusting the host.
 
 ## Homedroid (Android phone)
 
