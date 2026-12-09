@@ -67,20 +67,23 @@ does not sleep when idle. The tier is paid for by adverts on its site.
 1. **New server → Node.js.** On the Startup tab pick the **Node.js 22** image. Gateway mode
    needs Node 22 or newer for its built-in WebSocket, and the other choice listed there is
    Node.js 20.
-2. **Main file:** `src/gateway.js`. The panel starts `node /home/container/src/gateway.js`,
-   which is the entry point the Docker image uses too. Do not set it to `index.js` — that is
-   poll-only, and the bot would show as offline.
+2. **Main file:** `start.js`. The panel starts `node /home/container/start.js`, which points
+   the token-file settings at files beside the code and then starts gateway mode. Do not
+   leave it at `index.js`: that is poll-only, and the bot would show as offline.
 3. **Source:** link `Grewdon/Meret-Bot` on `main` from the server's GitHub tab, or upload the
    folder with the file manager or SFTP. Do not upload `node_modules`; there are no
    dependencies to install.
-4. **Environment:** `DISCORD_BOT_TOKEN`, `DISCORD_CHANNEL_ID`,
-   `STATE=/home/container/meret-state.json` and `INTERVAL=300`. The default token file
-   `/root/meret-token` belongs to the phone and cannot be read here. To use a token file
-   instead of the environment, make one at a path inside the server, for example
-   `/home/container/meret-token`, and set `DISCORD_TOKEN_FILE` to that same path; the file
-   wins over `DISCORD_BOT_TOKEN`, so keep only one of them in use. Sillydev's own guide says
-   to set these in the server's settings and then restart. An uploaded `.env` only works
-   with the Bun runtime, which reads it by itself; Node does not.
+4. **Token:** the free Node.js egg offers only `MAIN_FILE` and the package options as startup
+   variables, so the token goes in a file beside the code. In the file manager make
+   `/home/container/meret-token` and put the token in it on its own, one line, with no
+   `DISCORD_BOT_TOKEN=` in front: `start.js` points the bot at that file. `/root/meret-token`,
+   the path used on the phone, is outside the server's folder and is not read here. Twitch
+   keys go the same way in `/home/container/meret-twitch`, as `TWITCH_CLIENT_ID=…` and
+   `TWITCH_CLIENT_SECRET=…` lines. Both files are in `.gitignore`, so they cannot be
+   committed. If the panel does give you a field for your own variables, set
+   `DISCORD_TOKEN_FILE` there and start `src/gateway.js` instead. `DISCORD_CHANNEL_ID` is not
+   needed: `config.json` names the channels. An uploaded `.env` only works with the Bun
+   runtime, which reads it by itself; Node does not.
 5. **Start** the server and read the console. You should see the presence line and then a feed
    check. The first check on an empty state records what is already there and posts nothing.
 
