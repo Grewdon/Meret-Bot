@@ -450,6 +450,12 @@ async function punish(message, verdict, { edit = false } = {}) {
     }
   }
 
+  // A timeout only lands when the bot's own role sits above the member's highest role.
+  // Administrator does not lift that rule, and Discord answers 403 instead, so what
+  // Discord accepted is tracked here and reported: the log and the DM must not claim a
+  // timeout that never happened.
+  let timedOut = 0;
+  let timeoutError = "";
   if (timeoutMinutes > 0) {
     const until = new Date(Date.now() + timeoutMinutes * 60000).toISOString();
     try {
@@ -457,21 +463,29 @@ async function punish(message, verdict, { edit = false } = {}) {
         method: "PATCH",
         body: JSON.stringify({ communication_disabled_until: until }),
       });
+      timedOut = timeoutMinutes;
     } catch (error) {
-      warn(`[mod] could not time out ${userId}: ${error.message}`);
+      timeoutError = error.message;
+      warn(
+        `[mod] could not time out ${userId} for ${humanDuration(timeoutMinutes)}: ${error.message}` +
+          (/HTTP 403/.test(error.message)
+            ? "; the Meret role must sit above that member's highest role (Server Settings → Roles)"
+            : ""),
+      );
     }
   }
 
   const headline = shadow ? `would remove: ${verdict.rule}` : verdict.rule;
   log(
     `[mod] ${headline}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})` +
-      (timeoutMinutes ? `; timed out ${humanDuration(timeoutMinutes)}` : ""),
+      (timedOut ? `; timed out ${humanDuration(timedOut)}` : "") +
+      (timeoutError ? `; timeout FAILED: ${timeoutError}` : ""),
   );
 
   // Tell the member why, when the server asks for it. Closed DMs are normal, not a fault.
   if (moderation.dmOffender && userId && !shadow) {
     try {
-      await dmOffender(userId, verdict, timeoutMinutes);
+      await dmOffender(userId, verdict, timedOut);
     } catch (error) {
       warn(`[mod] could not DM ${userId}: ${error.message}`);
     }
@@ -492,7 +506,8 @@ async function punish(message, verdict, { edit = false } = {}) {
       text:
         "Meret moderation" +
         (shadow ? " • shadow: nothing was deleted" : "") +
-        (timeoutMinutes ? ` • timed out ${humanDuration(timeoutMinutes)}` : "") +
+        (timedOut ? ` • timed out ${humanDuration(timedOut)}` : "") +
+        (timeoutError ? " • timeout refused by Discord (role order)" : "") +
         (edit ? " • edited message" : ""),
     },
   };
