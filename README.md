@@ -319,6 +319,11 @@ joined within `tenureHours` of posting. Five such members in a minute produces o
 amber "possible raid" embed in `logChannel` listing them, with a cooldown so a long
 burst reports once. It deletes nothing — a friendly influx looks the same from here.
 
+#### Pictures
+
+`moderation.nsfw` reads each image with a small model that runs on the host, so there is
+no key and no monthly limit. See [docs/nsfw-images.md](docs/nsfw-images.md).
+
 ### `/meret` commands
 
 Staff with *Administrator* or *Manage Server* can retune the bot from Discord instead of
@@ -339,7 +344,7 @@ command the first time.
 
 ## Running it locally
 
-Node 20+ or Bun is enough — there is nothing to install.
+Node 20+ or Bun is enough for the alerts. The image check needs `npm install` first.
 
 ```bash
 cp .env.example .env      # then add DISCORD_BOT_TOKEN and DISCORD_CHANNEL_ID
@@ -362,7 +367,7 @@ plain loop and cron setups, see [docs/self-hosting.md](docs/self-hosting.md).
 She does not run on GitHub Actions. See [docs/meret-on-sillydev.md](docs/meret-on-sillydev.md).
 
 - **Host:** a Sillydev Node container. `MAIN_FILE` is `start.js`, which sets the presence and the key files, then starts `src/gateway.js`.
-- **Keys:** `meret-token`, `meret-twitch` and `meret-sfw` sit beside the code. A file wins over the environment, and none of them belong in the repo.
+- **Keys:** `meret-token` and `meret-twitch` sit beside the code. A file wins over the environment, and neither belongs in the repo. The image check needs no key: it runs a model on the host.
 - **Deploy:** a push to `main` is deployed by the panel; a restart picks the new files up.
 - **Before a push:** `npm run check`. The `check` workflow runs it again on every push.
 - **After a push:** `node scripts/deploy-check.js` restarts her and waits for `connected as Meret`.
@@ -417,3 +422,4 @@ an announcement.
 | `/meret` does not appear | Global commands can take an hour; check the log for `[commands] /meret registered`. |
 | A staff member was actioned | Their role must carry *Administrator* or *Manage Guild*, or add it with `/meret exempt-role`. |
 | Meret is quiet and the log shows nothing | Check the age of the heartbeat message and the last watchdog run in Actions, then restart from the panel. |
+| `[nsfw] image checks are off` | The model packages are missing: run `npm install` in the bot folder, then restart. |
