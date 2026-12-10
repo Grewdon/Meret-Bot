@@ -10,6 +10,9 @@ const CUSTOM_EMOJI = /<a?:[A-Za-z0-9_]{2,}:\d{15,25}>/g;
 const UNICODE_EMOJI = /\p{Extended_Pictographic}/gu;
 const MENTION = /<@[!&]?\d{15,25}>/g;
 
+/** Discord's own epoch, which every snowflake counts its milliseconds from. */
+const DISCORD_EPOCH_MS = 1420070400000n;
+
 function count(text, pattern) {
   const found = text.match(pattern);
   return found ? found.length : 0;
@@ -51,6 +54,67 @@ export class FloodTracker {
       else this.byUser.delete(userId);
     }
   }
+}
+
+/**
+ * Blocklist matching starts at a word boundary and then runs on, so "damn" also catches
+ * "damned" and "damning" but not "condemn", and "ass" never fires on "class". A plain
+ * substring test would delete innocent messages, and a word added with /meret word must
+ * not need a regex to be safe.
+ */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+let wordCache = { key: null, patterns: [] };
+
+function wordPatterns(words) {
+  const key = words.join("\u0000");
+  if (wordCache.key === key) return wordCache.patterns;
+  const patterns = words.map((word) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(word)}`, "iu"));
+  wordCache = { key, patterns };
+  return patterns;
+}
+
+/** The first blocklisted word this text uses, or null. */
+export function wordHit(content, words) {
+  const list = Array.isArray(words) ? words : [];
+  if (!list.length) return null;
+  const text = String(content ?? "");
+  if (!text) return null;
+  const patterns = wordPatterns(list);
+  for (let index = 0; index < patterns.length; index += 1) {
+    if (patterns[index].test(text)) return list[index];
+  }
+  return null;
+}
+
+/** When a Discord account was made, read from its id; null when the id is not a snowflake. */
+export function accountCreatedAt(userId) {
+  try {
+    const id = BigInt(String(userId ?? ""));
+    if (id <= 0n) return null;
+    return new Date(Number((id >> 22n) + DISCORD_EPOCH_MS));
+  } catch {
+    return null;
+  }
+}
+
+/** Account age in days, or null. */
+export function accountAgeDays(userId, now = Date.now()) {
+  const created = accountCreatedAt(userId);
+  if (!created) return null;
+  return (now - created.getTime()) / 86400000;
+}
+
+/** "6 hours" or "2 days", for the reason line a moderator reads. */
+function ageText(days) {
+  if (days < 2) {
+    const hours = Math.max(1, Math.round(days * 24));
+    return `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  const whole = Math.floor(days);
+  return `${whole} day${whole === 1 ? "" : "s"}`;
 }
 
 /**
@@ -97,8 +161,8 @@ export function checkMessage(message, rules, flood, staff) {
     return { rule: "invite link", reason: "posted a Discord invite" };
   }
 
-  const lower = content.toLowerCase();
-  if (rules.blockedWords.some((word) => lower.includes(word))) {
+  const hit = wordHit(content, rules.blockedWords);
+  if (hit) {
     return { rule: "blocked word", reason: "used a word on the blocklist" };
   }
 
@@ -131,6 +195,20 @@ export function checkMessage(message, rules, flood, staff) {
       return {
         rule: "spam",
         reason: `same message ${repeats}× in ${Math.round(rules.spam.windowSeconds)}s`,
+      };
+    }
+  }
+
+  // Last, so a message that breaks a stated rule is reported as that rule. A gate on new
+  // accounts is what turns a raid of brand-new logins into a short timeout instead of a
+  // night of cleanup; 0 in config.json turns it off.
+  const minAccountDays = Number(rules.minAccountDays ?? 0);
+  if (minAccountDays > 0) {
+    const age = accountAgeDays(authorId);
+    if (age !== null && age < minAccountDays) {
+      return {
+        rule: "young account",
+        reason: `account is ${ageText(age)} old; the server asks for at least ${minAccountDays} day${minAccountDays === 1 ? "" : "s"}`,
       };
     }
   }

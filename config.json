@@ -7,7 +7,30 @@
     "logChannel": "1565093628869607504",
     "action": "delete",
     "blockInvites": true,
-    "blockedWords": [],
+    "blockedWords": [
+      "bastard",
+      "bitch",
+      "cunt",
+      "dick",
+      "doxx",
+      "faggot",
+      "free nitro",
+      "free robux",
+      "fuck",
+      "kike",
+      "kys",
+      "nigga",
+      "nigger",
+      "nitro gift",
+      "nonce",
+      "prick",
+      "retard",
+      "shit",
+      "slut",
+      "tranny",
+      "whore"
+    ],
+    "minAccountDays": 3,
     "exemptRoles": [],
     "maxMentions": 6,
     "maxEmoji": 12,
@@ -17,8 +40,53 @@
       "resetHours": 168
     },
     "raid": {
-      "enabled": true
+      "enabled": true,
+      "members": 5,
+      "windowSeconds": 60,
+      "tenureHours": 24
     }
+  },
+  "rules": {
+    "title": "Rules",
+    "color": 5793266,
+    "channel": "638413361440227331",
+    "list": [
+      {
+        "name": "Be Nice and Keep It Clean",
+        "text": "No rude remarks aimed at yourself or others. No NSFW content.",
+        "notes": ["blocklist"]
+      },
+      {
+        "name": "No Politics or Religion",
+        "text": "We accept all religious and political beliefs. Just do not discuss either one.",
+        "notes": []
+      },
+      {
+        "name": "Use Channels as they are Intended",
+        "text": "Memes go in <#642856762545930260>. Alerts and rules stay in their own channels.",
+        "notes": []
+      },
+      {
+        "name": "No Spam, Raiding or Nagging Staff",
+        "text": "Don't spam. No raiding (Minecraft illager raids do not count). Don't nag staff, which means the Mod role and Grewdon. Don't rejoin right after a kick: that is a ban.",
+        "notes": ["automod", "raid"]
+      },
+      {
+        "name": "No Personal Info or Money Requests",
+        "text": "Don't share private details such as credit card info or a social security number. Don't ask other users for money.",
+        "notes": []
+      },
+      {
+        "name": "No Roleplaying",
+        "text": "We are not a roleplay server. The roles and names are just titles.",
+        "notes": []
+      },
+      {
+        "name": "Follow Discord TOS",
+        "text": "https://discord.com/terms\n\nNo piracy: don't share game files or ROMs. You must be 13 or older to be here.",
+        "notes": ["blocklist", "invites"]
+      }
+    ]
   },
   "heartbeat": {
     "channel": "1565093628869607504",
