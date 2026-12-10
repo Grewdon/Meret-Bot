@@ -164,9 +164,53 @@ function moderationOf(raw) {
       windowSeconds: number(raid.windowSeconds, 60, 10, 600),
       tenureHours: number(raid.tenureHours, 24, 1, 720),
     },
+    // 0 turns the new-account gate off; any other value is the age in days a member's
+    // account needs before their messages are judged like everyone else's.
+    minAccountDays: number(raw.minAccountDays, 0, 0, 365),
     exemptUsers: idsOf(raw.exemptUsers, "moderation.exemptUsers"),
     exemptRoles: idsOf(raw.exemptRoles, "moderation.exemptRoles"),
     exemptChannels: idsOf(raw.exemptChannels, "moderation.exemptChannels"),
+  };
+}
+
+const RULE_NOTES = ["blocklist", "automod", "raid", "invites"];
+
+/**
+ * The optional "rules" block: the server's rules as text, plus which Meret lines belong
+ * under each one. /meret rules renders it, so the published rules and the real limits
+ * come from the same file.
+ */
+function rulesOf(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("rules must be an object.");
+  const list = Array.isArray(raw.list) ? raw.list : [];
+  if (!list.length) return null;
+
+  const normalized = list.map((entry, index) => {
+    const where = `rules.list[${index}]`;
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`${where} must be an object with "name" and "text".`);
+    }
+    const name = String(entry.name ?? "").trim();
+    const text = String(entry.text ?? "").trim();
+    if (!name) throw new Error(`${where} needs a "name", such as "Be Nice"`);
+    if (!text) throw new Error(`${where} needs a "text": what the rule says.`);
+    const notes = (Array.isArray(entry.notes) ? entry.notes : [entry.notes ?? ""])
+      .map((note) => String(note ?? "").trim().toLowerCase())
+      .filter(Boolean);
+    for (const note of notes) {
+      if (!RULE_NOTES.includes(note)) {
+        throw new Error(`${where}.notes has "${note}"; allowed notes are ${RULE_NOTES.join(", ")}.`);
+      }
+    }
+    return { name, text, notes: [...new Set(notes)] };
+  });
+
+  return {
+    title: String(raw.title ?? "Rules").trim() || "Rules",
+    color: Number.isInteger(raw.color) && raw.color >= 0 && raw.color <= 0xffffff ? raw.color : 0x5865f2,
+    channel: channelOf(raw.channel, "rules"),
+    list: normalized,
   };
 }
 
@@ -273,6 +317,7 @@ export async function loadConfig(file) {
       : 0,
     sources: normalized.filter((source) => source.enabled !== false),
     archipelago: normalizedRooms,
+    rules: rulesOf(parsed.rules),
     moderation,
     heartbeat: {
       channel: channelOf(heartbeat.channel, "heartbeat"),
