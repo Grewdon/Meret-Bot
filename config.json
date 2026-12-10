@@ -75,10 +75,8 @@
     "nsfw": {
       "enabled": true,
       "blockLevel": 2,
-      "blockObjects": false,
-      "art": "same_as_photos",
       "maxPerMessage": 3,
-      "maxPerHour": 60
+      "maxPerHour": 120
     }
   },
   "rules": {
