@@ -44,6 +44,14 @@
       "members": 5,
       "windowSeconds": 60,
       "tenureHours": 24
+    },
+    "nsfw": {
+      "enabled": true,
+      "blockLevel": 2,
+      "blockObjects": false,
+      "art": "same_as_photos",
+      "maxPerMessage": 3,
+      "maxPerHour": 60
     }
   },
   "rules": {
@@ -54,7 +62,7 @@
       {
         "name": "Be Nice and Keep It Clean",
         "text": "No rude remarks aimed at yourself or others. No NSFW content.",
-        "notes": ["blocklist"]
+        "notes": ["blocklist", "nsfw"]
       },
       {
         "name": "No Politics or Religion",
