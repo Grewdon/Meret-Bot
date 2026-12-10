@@ -511,10 +511,23 @@ async function punish(message, verdict, { edit = false } = {}) {
         (edit ? " • edited message" : ""),
     },
   };
+  // A timeout that landed can be lifted again from the log, because a moderator who sees
+  // a wrong call should not have to hunt for the member. A deleted message cannot be put
+  // back: Discord has no undo for that, so there is no button for it.
+  const components = timedOut
+    ? [
+        {
+          type: 1,
+          components: [
+            { type: 2, style: 2, label: "Clear timeout", custom_id: `meret:untimeout:${guildId}:${userId}` },
+          ],
+        },
+      ]
+    : undefined;
   try {
     await discordRequest(`/channels/${moderation.logChannel}/messages`, {
       method: "POST",
-      body: JSON.stringify({ embeds: [embed], allowed_mentions: { parse: [] } }),
+      body: JSON.stringify({ embeds: [embed], components, allowed_mentions: { parse: [] } }),
     });
   } catch (error) {
     warn(`[mod] could not post to the log channel: ${error.message}`);
