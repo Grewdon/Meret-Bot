@@ -1,75 +1,78 @@
 # NSFW images
 
 Meret's text rules never looked at pictures, so a nude photo passed the blocklist and
-the mention limits. The `moderation.nsfw` block closes that gap: each image in a
-message goes to the [SFW API](https://sfwapi.dev) through its official SDK
-([sfwbot/sfwapi-js](https://github.com/sfwbot/sfwapi-js)), which answers with a level.
+the mention limits. The `moderation.nsfw` block closes that gap. Every image in a
+message is read by a small model that runs **on this machine**: [nsfwjs][nsfwjs] on
+MobileNetV2. Nothing is uploaded, there is no account, no key and no monthly credit.
 
-| Level | Name | Example |
+[nsfwjs]: https://github.com/infinitered/nsfwjs
+
+The model returns five classes. They map to the same levels the config uses:
+
+| Class | Level | Meaning |
 | --- | --- | --- |
-| 0 | Everyday | Clothed people, landscapes, objects |
-| 1 | Revealing | Swimwear, lingerie, cleavage |
-| 2 | Implied nudity | Covered nudity, suggestive poses |
-| 3 | Explicit | Exposed genitalia, sexual acts |
+| Neutral | 0 | Everyday pictures: people, places, objects |
+| Drawing | 0 | Drawn or painted pictures with no nudity |
+| Sexy | 1 | Swimwear, lingerie, cleavage |
+| Hentai | 2 | Drawn nudity |
+| Porn | 3 | Explicit photos |
 
 ```json
 "nsfw": {
   "enabled": true,
   "blockLevel": 2,
-  "blockObjects": false,
-  "art": "same_as_photos",
   "maxPerMessage": 3,
-  "maxPerHour": 60
+  "maxPerHour": 120
 }
 ```
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | Turns the check on. Off leaves every message to the text rules. |
-| `blockLevel` | `2` | Remove from this level up. |
-| `blockObjects` | `false` | Also remove adult toys and objects. |
-| `art` | `same_as_photos` | How drawn pictures are judged: `allow`, `block_from_1`, `block_from_2`, `block_from_3` or `same_as_photos`. |
-| `maxPerMessage` | `3` | Images checked per message. |
-| `maxPerHour` | `60` | Cap on credit use, so a member posting walls of pictures cannot empty the account. |
+| `blockLevel` | `2` | Remove from this level up. `1` also removes revealing pictures, `3` only explicit ones. |
+| `maxPerMessage` | `3` | Images read per message. |
+| `maxPerHour` | `120` | Cap on the work per hour, so a member posting walls of pictures cannot keep the host busy. |
 
-## The two setup steps
+A class counts when the model is at least 30% sure of it, and the highest class that
+counts decides. So a picture the model calls 45% Porn and 50% Sexy is removed at level
+2, which looking only at the top class would miss.
 
-1. **Install the package.** The SDK is the bot's only dependency:
+## Setup
 
-   ```bash
-   npm install
-   ```
+The model needs four packages, and `npm install` adds them: `nsfwjs`,
+`@tensorflow/tfjs`, `@tensorflow/tfjs-backend-wasm` and `sharp` (which reads the
+picture). There is nothing to sign up for.
 
-   Without it the log says `[nsfw] image checks are off: @sfwapi/sdk is not
-   installed` and every other feature keeps working.
+On a host that starts the bot itself, `npm install` runs before the bot, so a deploy is
+enough. On Sillydev the egg does that on every start.
 
-2. **Add a key.** Make an account at <https://sfwapi.dev/console> (500 credits a
-   month, no card) and copy the key. Either set `SFWAPI_API_KEY`, or write the key to
-   a file, which is how a panel host with no variable field can have one:
+- **Speed.** The model runs in WebAssembly. On a small server one picture takes about a
+  second. Without WebAssembly it falls back to plain JavaScript, which takes several
+  seconds, and the log says so.
+- **Memory.** About 250 MB while she runs, because the model and the runtime stay in
+  memory after the first picture.
+- **Disk.** About 380 MB in `node_modules`. `sharp` and TensorFlow.js are the bulk.
 
-   ```bash
-   printf '%s\n' 'your-key' > /root/meret-sfw
-   chmod 600 /root/meret-sfw
-   ```
-
-   The file wins over the variable. `SFWAPI_KEY_FILE` points somewhere else, and an
-   empty value turns the file off. `start.js` already points it at `meret-sfw` beside
-   the code on Sillydev.
+Without the packages the log says `[nsfw] image checks are off: the local model did not
+start`, and every other feature keeps working.
 
 ## What happens to a flagged image
 
 It is handled like any other broken rule: the message is deleted, the strike ladder
-applies, `dmOffender` sends the member the level, and `logChannel` gets an embed with
-the level and the credits left. An image-only message shows as `(1 attachment, no
-text)` in the log, because there is no text to quote.
+applies, `dmOffender` sends the member the reason, and `logChannel` gets an embed with
+the class and how sure the model was. An image-only message shows as
+`(1 attachment, no text)` in the log, because there is no text to quote.
 
-An API error removes nothing. A wrong key, an outage or an image that is already gone
-only writes a warning, so a broken API never deletes a member's picture by accident.
+An image that is gone, larger than 12 MB or unreadable removes nothing. It only writes
+a warning, so a broken download never deletes a member's picture by accident.
 
 Staff, exempt roles and exempt channels are skipped, and other bots are never checked.
+`/health` shows `nsfw: "on"` when the check is running.
 
-## Credits
+## Limits
 
-One image is one credit, and a GIF counts as one credit per sampled frame. 500 free
-credits a month is roughly 16 a day; `maxPerHour` keeps a busy hour from spending the
-whole month at once. `/health` shows `nsfw: "on"` when the check is running.
+The model is not a moderator. It was trained on common pictures and it can be wrong in
+both directions: a swimsuit photo from behind can score as Porn, and a drawing with
+unusual style can pass as Neutral. At level 2 the misses are rare, but a member who was
+removed by mistake should be told so — and added to `exemptRoles` if they post such
+pictures on purpose.

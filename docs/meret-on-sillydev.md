@@ -18,13 +18,13 @@ runs a feed check every `INTERVAL` seconds.
 | --- | --- | --- |
 | `meret-token` | the bot token | `DISCORD_TOKEN_FILE` in `start.js` |
 | `meret-twitch` | the Twitch client id and secret | `TWITCH_CREDENTIALS_FILE` in `start.js` |
-| `meret-sfw` | the SFW API key for the image check | `SFWAPI_KEY_FILE` in `start.js` |
 
 A file wins over the environment. That is why a secret can change with no redeploy:
 write the new value to the file, and the next check reads it.
 
-All three are in `.gitignore`. The repository is public, so a key in a commit is a key
-given away. If one ever lands in a commit, replace it at the source.
+Both are in `.gitignore`. The image check needs no key: the model runs on the host.
+The repository is public, so a key in a commit is a key given away. If one ever lands in
+a commit, replace it at the source.
 
 ## Deploying a change
 
@@ -38,7 +38,6 @@ given away. If one ever lands in a commit, replace it at the source.
 
 The deploy check restarts the server, then reads the panel log. It passes when the log
 shows `connected as Meret`. It fails on `Error [` or `MODULE_NOT_FOUND`, and it prints
-the last log lines so the cause is visible. A failed check means the old code is still
 down: fix it, push again, run the check again.
 
 ## Checks before a push
