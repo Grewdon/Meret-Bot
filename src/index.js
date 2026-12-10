@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
@@ -11,10 +10,7 @@ import {
   buildTestMessage,
   deliver,
   editMessage,
-  ensureThread,
-  unarchiveThread,
 } from "./discord.js";
-import { ROOM_EVENTS, buildArchipelagoMessage, describeEvents, diffRoom, parseRoomUrl, readRoom } from "./archipelago.js";
 import { loadState, mergeSeen, saveState } from "./state.js";
 import { log, truncate, warn } from "./util.js";
 
@@ -194,103 +190,6 @@ async function runTwitch(source, { state, config, twitch, args, pending }) {
   return stats;
 }
 
-/**
- * Archipelago rooms: read each room, compare it with the last run, post one message per
- * room that has news. The first run records a baseline silently, so adding a room
- * never announces its backlog.
- */
-async function runArchipelago(rooms, { state, config, args, pending, failures }) {
-  let posts = 0;
-  let seeded = 0;
-
-  for (const room of rooms) {
-    // config.js rejects a room without a channel; this guard makes sure an older or
-    // hand-built config cannot silent-fall-back to the shared DISCORD_CHANNEL_ID.
-    if (!room.channel) {
-      const message = "has no \"channel\"; Archipelago rooms never post to DISCORD_CHANNEL_ID";
-      failures.push(`${room.id}: ${message}`);
-      warn(`[${room.id}] ${message}`);
-      continue;
-    }
-
-    let snapshot;
-    try {
-      snapshot = await readRoom(room);
-    } catch (error) {
-      failures.push(`${room.id}: ${error.message}`);
-      warn(`[${room.id}] ${error.message}`);
-      continue;
-    }
-
-    const previous = state.archipelago.rooms[room.id] ?? null;
-    const diff = diffRoom(snapshot, previous);
-
-    // A different tracker id is a different room, so its thread is not the one we used.
-    const sameRoom = Boolean(previous?.tracker) && previous.tracker === snapshot.tracker;
-    let threadId = sameRoom ? previous?.threadId ?? null : null;
-    let threadOfChannel = sameRoom ? previous?.threadOfChannel ?? null : null;
-
-    // The room gets a thread of its own as soon as it is watched, so a busy multiworld
-    // cannot bury the rest of the channel. Dry runs touch nothing.
-    if (!args.dryRun && !threadId && threadOfChannel !== room.channel) {
-      try {
-        const thread = await ensureThread({ channel: room.channel, name: room.name, reuse: sameRoom });
-        threadId = thread.id;
-        threadOfChannel = room.channel;
-        log(`[${room.id}] ${thread.created ? "started" : "found"} its thread (${thread.id})`);
-      } catch (error) {
-        // Retried only when the room moves to another channel.
-        threadOfChannel = room.channel;
-        warn(`[${room.id}] could not use a thread (${error.message}); posting in the channel`);
-      }
-    }
-
-    const remember = (next) => {
-      state.archipelago.rooms[room.id] = { ...next, threadId, threadOfChannel };
-    };
-
-    if (!diff.seeded) {
-      remember(diff.state);
-      seeded += 1;
-      log(`[${room.id}] first run for this room: recorded ${snapshot.slots.length} slot(s) without announcing`);
-      continue;
-    }
-
-    const message = buildArchipelagoMessage(room, diff.events, { brand: config.brand });
-    if (!message) {
-      remember(diff.state);
-      log(`[${room.id}] nothing new`);
-      continue;
-    }
-
-    if (args.dryRun) {
-      remember(diff.state);
-      pending.push({ source: room, message });
-      log(`[${room.id}] would post an update (${describeEvents(diff.events)})`);
-      continue;
-    }
-
-    try {
-      try {
-        await deliver([message], { channel: threadId ?? room.channel });
-      } catch (error) {
-        // An archived thread rejects messages; wake it and try once more.
-        if (!threadId || !(await unarchiveThread(threadId))) throw error;
-        await deliver([message], { channel: threadId });
-      }
-      remember(diff.state);
-      posts += 1;
-      log(`[${room.id}] posted an update (${describeEvents(diff.events)})${threadId ? " in its thread" : ""}`);
-    } catch (error) {
-      // The state stays where it was so the next run announces these events again.
-      failures.push(`${room.id}: ${error.message}`);
-      warn(`[${room.id}] ${error.message}`);
-    }
-  }
-
-  return { posts, seeded };
-}
-
 /** The message posted when sources break, or when they come back. */
 function buildSourceAlert(config, broken, healed) {
   const lines = [
@@ -313,48 +212,6 @@ function buildSourceAlert(config, broken, healed) {
     ],
     allowed_mentions: { parse: [] },
   };
-}
-
-/**
- * The bookkeeping file /meret writes its changes to, beside the state file. Only the room
- * is read here; the moderation settings in it are the gateway's business.
- */
-function overridesFileFor(statePath) {
-  return path.join(path.dirname(statePath), "runtime-overrides.json");
-}
-
-/**
- * A room saved with /meret room wins over config.json, so the room can change from
- * Discord at any time without a commit or a redeploy.
- */
-async function applyRoomOverride(config, statePath) {
-  let saved;
-  try {
-    saved = JSON.parse(await readFile(overridesFileFor(statePath), "utf8"));
-  } catch {
-    return;
-  }
-
-  const room = saved?.archipelago;
-  if (!room?.url) return;
-
-  try {
-    const target = parseRoomUrl(room.url);
-    const events = Array.isArray(room.events) ? room.events.filter((entry) => ROOM_EVENTS.includes(entry)) : [];
-    config.archipelago = [
-      {
-        id: String(room.id ?? "grewdon-room"),
-        url: target.url,
-        name: String(room.name ?? "Archipelago room"),
-        mentions: Array.isArray(room.mentions) ? room.mentions : [],
-        channel: String(room.channel ?? ""),
-        events: events.length ? events : [...ROOM_EVENTS],
-      },
-    ];
-    log(`[archipelago] using the room set with /meret: ${target.url}`);
-  } catch (error) {
-    warn(`[archipelago] the saved room did not work (${error.message}); using config.json`);
-  }
 }
 
 async function main() {
@@ -382,17 +239,13 @@ async function main() {
   }
 
   const statePath = args.state ? path.resolve(args.state) : path.join(ROOT, "state.json");
-  await applyRoomOverride(config, statePath);
   const state = await loadState(statePath);
 
   const sources = args.source
     ? config.sources.filter((source) => source.id === args.source)
     : config.sources;
-  const rooms = args.source
-    ? config.archipelago.filter((room) => room.id === args.source)
-    : config.archipelago;
-  if (!sources.length && !rooms.length) {
-    const available = [...config.sources, ...config.archipelago].map((entry) => entry.id).join(", ");
+  if (!sources.length) {
+    const available = config.sources.map((entry) => entry.id).join(", ");
     throw new Error(`No source with id "${args.source}". Configured: ${available || "(none)"}`);
   }
 
@@ -403,8 +256,6 @@ async function main() {
   let ended = 0;
   let seeded = 0;
   let quiet = 0;
-
-  const roomResult = await runArchipelago(rooms, { state, config, args, pending, failures });
 
   for (const source of sources) {
     if (source.kind === "twitch") {
@@ -525,7 +376,7 @@ async function main() {
     const split = entry.indexOf(":");
     if (split > 0) failing.set(entry.slice(0, split), entry.slice(split + 1).trim());
   }
-  for (const source of [...sources, ...rooms]) {
+  for (const source of sources) {
     const entry = state.sources[source.id] ?? (state.sources[source.id] = {});
     if (failing.has(source.id)) {
       entry.failures = (entry.failures ?? 0) + 1;
@@ -538,7 +389,7 @@ async function main() {
 
   const brokenSources = [];
   const healedSources = [];
-  for (const source of [...sources, ...rooms]) {
+  for (const source of sources) {
     const entry = state.sources[source.id] ?? {};
     const fails = entry.failures ?? 0;
     if (fails >= config.alerts.after && !entry.alerted) {
@@ -567,7 +418,7 @@ async function main() {
   }
 
   log(
-    `Done: ${announced} announced, ${ended} stream(s) marked ended, ${roomResult.posts} room update(s), ${seeded + roomResult.seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
+    `Done: ${announced} announced, ${ended} stream(s) marked ended, ${seeded} recorded on first run, ${quiet} already up to date, ${failures.length} failure(s).`,
   );
   if (failures.length) process.exitCode = 1;
 }
