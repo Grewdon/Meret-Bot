@@ -30,6 +30,28 @@
       "tranny",
       "whore"
     ],
+    "blockedDomains": [
+      "pornhub.com",
+      "xvideos.com",
+      "xnxx.com",
+      "xhamster.com",
+      "redtube.com",
+      "youporn.com",
+      "onlyfans.com",
+      "fansly.com",
+      "rule34.xxx",
+      "e621.net",
+      "nhentai.net",
+      "chaturbate.com"
+    ],
+    "regex": [
+      "n[i1]gg(?:er|a)",
+      "f[a4]gg[o0]t",
+      "r[e3]t[a4]rd",
+      "tr[a4]nn(?:y|ie)",
+      "b[i1]tch",
+      "c[u0]nt"
+    ],
     "minAccountDays": 3,
     "exemptRoles": [],
     "maxMentions": 6,
