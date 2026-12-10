@@ -243,12 +243,11 @@ export function createCommandHandler({
   warn = () => {},
   token,
 } = {}) {
-  async function reply(interaction, content) {
-    await respond(interaction, { content: String(content).slice(0, 1900) });
-  }
-
-  async function replyEmbed(interaction, embed) {
-    await respond(interaction, { embeds: [embed] });
+  /** One ephemeral answer: text, an embed, or both. */
+  async function reply(interaction, content = "", embed = null) {
+    const data = { content: String(content).slice(0, 1900) };
+    if (embed) data.embeds = [embed];
+    await respond(interaction, data);
   }
 
   /** One ephemeral answer, whether it carries text, an embed, or both. */
@@ -477,7 +476,7 @@ export function createCommandHandler({
 
     const embed = renderRules(config.rules, moderation);
     if ((values.action ?? "post") === "preview") {
-      await replyEmbed(interaction, embed);
+      await reply(interaction, "", embed);
       return;
     }
 
@@ -555,7 +554,7 @@ export function createCommandHandler({
         interaction,
         [
           `**Meret** — ${live.state ?? "unknown"}${live.presence ? `, presence \`${live.presence}\`` : ""}`,
-          `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} exempt role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
+          `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
           `limits: ${thresholdLine()}`,
           `blocklist: ${words} word(s) • account gate: ${
             Number(moderation.minAccountDays ?? 0) > 0
