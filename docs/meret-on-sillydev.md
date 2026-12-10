@@ -38,6 +38,7 @@ a commit, replace it at the source.
 
 The deploy check restarts the server, then reads the panel log. It passes when the log
 shows `connected as Meret`. It fails on `Error [` or `MODULE_NOT_FOUND`, and it prints
+the last log lines so the cause is visible. A failed check means the old code is still
 down: fix it, push again, run the check again.
 
 ## Checks before a push
