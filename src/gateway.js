@@ -455,7 +455,7 @@ async function punish(message, verdict, { edit = false } = {}) {
   // Discord accepted is tracked here and reported: the log and the DM must not claim a
   // timeout that never happened.
   let timedOut = 0;
-  let timeoutError = "";
+  let timeoutRefused = false;
   if (timeoutMinutes > 0) {
     const until = new Date(Date.now() + timeoutMinutes * 60000).toISOString();
     try {
@@ -465,7 +465,7 @@ async function punish(message, verdict, { edit = false } = {}) {
       });
       timedOut = timeoutMinutes;
     } catch (error) {
-      timeoutError = error.message;
+      timeoutRefused = true;
       warn(
         `[mod] could not time out ${userId} for ${humanDuration(timeoutMinutes)}: ${error.message}` +
           (/HTTP 403/.test(error.message)
@@ -479,7 +479,7 @@ async function punish(message, verdict, { edit = false } = {}) {
   log(
     `[mod] ${headline}: ${message.author?.username ?? userId} in #${channelId} (${verdict.reason})` +
       (timedOut ? `; timed out ${humanDuration(timedOut)}` : "") +
-      (timeoutError ? `; timeout FAILED: ${timeoutError}` : ""),
+      (timeoutRefused ? "; timeout FAILED" : ""),
   );
 
   // Tell the member why, when the server asks for it. Closed DMs are normal, not a fault.
@@ -507,7 +507,7 @@ async function punish(message, verdict, { edit = false } = {}) {
         "Meret moderation" +
         (shadow ? " • shadow: nothing was deleted" : "") +
         (timedOut ? ` • timed out ${humanDuration(timedOut)}` : "") +
-        (timeoutError ? " • timeout refused by Discord (role order)" : "") +
+        (timeoutRefused ? " • timeout refused by Discord (role order)" : "") +
         (edit ? " • edited message" : ""),
     },
   };
