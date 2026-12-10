@@ -3,7 +3,9 @@
   "sources": {
     "twitch": {
       "seen": [],
-      "checkedAt": "2026-12-04T08:20:21.684Z"
+      "checkedAt": "2026-12-04T08:20:21.684Z",
+      "failures": 1,
+      "lastError": "Twitch token request failed (HTTP 403); check TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET"
     },
     "youtube": {
       "seen": [
@@ -23,7 +25,7 @@
         "yt:video:MQB8tp6u1W8",
         "yt:video:dKJZK0EaN_8"
       ],
-      "checkedAt": "2026-12-09T19:19:10.585Z",
+      "checkedAt": "2026-12-10T08:26:22.316Z",
       "failures": 0,
       "lastError": null
     },
@@ -43,10 +45,10 @@
         "https://x.com/Maletoh1/status/1877403794599797233",
         "https://x.com/TamPokedex/status/1875811402021269713",
         "https://x.com/Kalaam_Nozalys/status/1871656646247932401",
-        "https://x.com/timelyzhezhi_/status/1851698675027771636",
         "https://x.com/HSRAnythingBot/status/1871043122483855807",
         "https://x.com/MelodyNosurname/status/1854769711608688806",
         "https://x.com/Pixel_Mixers/status/1854627771475259739",
+        "https://x.com/timelyzhezhi_/status/1851698675027771636",
         "https://x.com/DropEevee/status/1845195237758779411",
         "https://x.com/DropEevee/status/1843768307402596379",
         "https://x.com/DropEevee/status/1842668843132702878",
@@ -120,7 +122,7 @@
         "https://x.com/Grewdon_GG21/status/1555398210088079361",
         "https://x.com/Grewdon_GG21/status/1554896358007459842"
       ],
-      "checkedAt": "2026-12-09T19:19:11.676Z",
+      "checkedAt": "2026-12-10T08:26:28.407Z",
       "failures": 0,
       "lastError": null
     },
@@ -134,7 +136,7 @@
       "seen": [
         "at://did:plc:4qit4ydsfrt6yajnzbdrdf2r/app.bsky.feed.post/3lev6cmlwpk2o"
       ],
-      "checkedAt": "2026-12-09T19:19:12.331Z",
+      "checkedAt": "2026-12-10T08:26:28.813Z",
       "failures": 0,
       "lastError": null
     },
@@ -151,7 +153,7 @@
       "grewdon-room": {
         "tracker": "qaSry3G2RuWw8lS0X1Izvg",
         "port": 50444,
-        "checkedAt": "2026-12-09T19:19:09.896Z",
+        "checkedAt": "2026-12-10T08:26:21.900Z",
         "slots": {
           "1": {
             "items": 1,
