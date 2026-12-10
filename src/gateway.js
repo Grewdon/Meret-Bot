@@ -122,18 +122,38 @@ function heartbeatPayload() {
   };
 }
 
-/** Idle by default: the bot sits in the server quietly unless you ask for something else. */
+/**
+ * Idle by default: the bot sits in the server quietly unless you ask for something else.
+ * Type 4 is a custom status, which shows the text with no verb in front of it, so
+ * "Watching the Troupe" reads exactly that instead of Discord adding its own line.
+ */
 function presenceFromEnv() {
   const wanted = (process.env.PRESENCE_STATUS ?? "idle").trim().toLowerCase();
   const status = STATUSES.includes(wanted) ? wanted : "idle";
   const name = (process.env.PRESENCE_ACTIVITY ?? "").trim();
-  const type = Number.parseInt(process.env.PRESENCE_ACTIVITY_TYPE ?? "0", 10);
+  const parsed = Number.parseInt(process.env.PRESENCE_ACTIVITY_TYPE ?? "0", 10);
+  const type = Number.isInteger(parsed) ? parsed : 0;
   return {
     status,
     since: null,
     afk: status === "idle",
-    activities: name ? [{ name: name.slice(0, 128), type: Number.isInteger(type) ? type : 0 }] : [],
+    activities: name ? [activityFor(name, type)] : [],
   };
+}
+
+/** One activity: a custom status carries its text in `state`, the rest carry it in `name`. */
+function activityFor(name, type) {
+  const text = name.slice(0, 128);
+  if (type === 4) return { name: "Custom Status", type: 4, state: text };
+  return { name: text, type };
+}
+
+/** How the presence reads, for the startup log, so a wrong setting is visible there. */
+function presenceLabel(presence) {
+  const activity = presence.activities[0];
+  if (!activity) return "no activity";
+  if (activity.type === 4) return `custom status: ${activity.state ?? activity.name}`;
+  return `type ${activity.type}: ${activity.name}`;
 }
 
 /** The raw token as configured, before trimming. */
@@ -358,7 +378,7 @@ function session(url, presence) {
           sessionId = payload.d?.session_id ?? null;
           resumeUrl = payload.d?.resume_gateway_url ?? null;
           const name = payload.d?.user?.username ?? "the bot";
-          log(`connected as ${name}; presence is "${presence.status}"`);
+          log(`connected as ${name}; presence is "${presence.status}" (${presenceLabel(presence)})`);
           health.state = "connected";
           health.lastError = null;
           acked = true;
