@@ -17,11 +17,11 @@ process.env.DISCORD_TOKEN_FILE ||= fileURLToPath(new URL("./meret-token", import
 process.env.TWITCH_CREDENTIALS_FILE ||= fileURLToPath(new URL("./meret-twitch", import.meta.url));
 
 // The presence, because this entry point also stands in for the settings a host like
-// Sillydev has no field for. Type 3 is "Watching", so the two lines below read as
-// "Watching the Troupe" under the bot's name. Change them here, or set the same variables
-// in the environment on a host that has room for them.
+// Sillydev has no field for. Type 4 is a custom status: it shows the text as written, so
+// the server sees exactly "Watching the Troupe" and Discord adds no verb of its own.
+// Change these lines, or set the same variables on a host that has room for them.
 process.env.PRESENCE_STATUS ||= "dnd";
-process.env.PRESENCE_ACTIVITY ||= "the Troupe";
-process.env.PRESENCE_ACTIVITY_TYPE ||= "3";
+process.env.PRESENCE_ACTIVITY ||= "Watching the Troupe";
+process.env.PRESENCE_ACTIVITY_TYPE ||= "4";
 
 await import("./src/gateway.js");
