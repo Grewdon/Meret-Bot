@@ -18,7 +18,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT, humanDuration, log, truncate, warn } from "./util.js";
 import { loadConfig } from "./config.js";
-import { FloodTracker, checkMessage } from "./moderation.js";
+import { FloodTracker, checkMessage, isExempt } from "./moderation.js";
+import { createNsfwWatch, resolveApiKey } from "./nsfw.js";
 import { STAFF_REFRESH_MS, createStaffWatch } from "./staff.js";
 import { createHeartbeat } from "./heartbeat.js";
 import { createRaidWatch } from "./raid.js";
@@ -50,6 +51,7 @@ let flood = null;
 let staff = null;
 let strikes = null;
 let raidWatch = null;
+let nsfw = null;
 let commands = null;
 let heartbeat = null;
 let overrides = {};
@@ -514,7 +516,7 @@ async function punish(message, verdict, { edit = false } = {}) {
   if (!moderation.logChannel) return;
   const embed = {
     author: { name: `🛡️ ${verdict.rule}` },
-    description: truncate(message.content ?? "", 700) || "(no text)",
+    description: truncate(message.content ?? "", 700) || attachmentNote(message),
     color: shadow ? 0xfaa61a : 0xed4245,
     fields: [
       { name: "Member", value: `<@${userId}>`, inline: true },
@@ -573,12 +575,23 @@ async function dmOffender(userId, verdict, timeoutMinutes) {
   });
 }
 
+/** What the log shows for a message with no text, such as a picture-only post. */
+function attachmentNote(message) {
+  const count = Array.isArray(message?.attachments) ? message.attachments.length : 0;
+  return count ? `(${count} attachment${count === 1 ? "" : "s"}, no text)` : "(no text)";
+}
+
 async function handleMessage(message, { edit = false } = {}) {
   if (!moderation || !message) return;
   try {
     // An edit is judged again but skipped by the repeat tracker: editing one message
     // four times is not the same thing as posting the same text four times.
-    const verdict = checkMessage(message, moderation, edit ? null : flood, staff);
+    let verdict = checkMessage(message, moderation, edit ? null : flood, staff);
+    // Pictures are a check of their own: an image-only message has no text to read, and
+    // a caption that passes can still sit under a nude photo.
+    if (!verdict && nsfw && !isExempt(message, moderation, staff)) {
+      verdict = await nsfw.scan(message);
+    }
     if (verdict) await punish(message, verdict, { edit });
     const raid = raidWatch?.observe(message);
     if (raid) await reportRaid(raid);
@@ -632,6 +645,14 @@ async function loadModeration() {
   // recognised by permission and stay exempt when roles or holders change.
   staff = createStaffWatch({ token, userAgent: USER_AGENT, log, warn });
   strikes = createStrikes({ resetHours: moderation.escalation.resetHours });
+  // Image checks cost one API credit each, so they stay off unless config.json asks for
+  // them; a missing key or a missing package only says so in the log.
+  nsfw = await createNsfwWatch({
+    settings: moderation.nsfw,
+    key: resolveApiKey(),
+    log,
+    warn,
+  });
   raidWatch = moderation.raid.enabled
     ? createRaidWatch({
         members: moderation.raid.members,
@@ -711,6 +732,7 @@ function startHealthServer(port) {
       checkRunning,
       lastCheck,
       moderation: moderation ? moderation.action : null,
+      nsfw: nsfw ? "on" : null,
       escalation: moderation?.escalation?.enabled ? moderation.escalation.steps : null,
       staff: staff ? staff.snapshot() : null,
       heartbeat: heartbeat ? "on" : null,
