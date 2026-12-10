@@ -1,0 +1,27 @@
+name: Check the code
+
+# The host pulls every push, so a broken push is a stopped bot. This job is the gate:
+# a syntax error or an import of a file that is not there shows up here first.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the one dependency
+        run: npm install --no-audit --no-fund
+
+      - name: Parse, load and import every module
+        run: node scripts/check.js

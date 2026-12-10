@@ -5,3 +5,10 @@ node_modules/
 meret-token
 meret-twitch
 meret-sfw
+
+# Key and token files beside the code, and the state the host keeps while it runs.
+# These hold secrets or live data, so they never belong in the repository.
+meret-*
+.sillydev-key
+runtime-overrides.json
+runtime-strikes.json

@@ -1,0 +1,27 @@
+name: Meret watchdog
+
+on:
+  schedule:
+    # The same 5-minute floor as the alerts: a stale heartbeat is caught within ~15 minutes.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+# Reading the heartbeat needs no write access to this repository.
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check the heartbeat and warn when it is stale
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: node scripts/watchdog.js
