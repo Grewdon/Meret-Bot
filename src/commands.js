@@ -513,7 +513,54 @@ export function createCommandHandler({
     }
   }
 
+  /** The buttons under a moderation log entry; only "Clear timeout" exists. */
+  async function handleButton(interaction) {
+    const [prefix, action, guildId, userId] = String(interaction?.data?.custom_id ?? "").split(":");
+    if (prefix !== "meret" || action !== "untimeout") return;
+    if (!mayModerate(interaction)) {
+      await reply(interaction, "Only moderators and Administrators can undo this.");
+      return;
+    }
+    if (!/^\d{5,25}$/.test(guildId ?? "") || !/^\d{5,25}$/.test(userId ?? "")) {
+      await reply(interaction, "This button is missing the member it belongs to.");
+      return;
+    }
+
+    const by = interaction?.member?.user?.id ?? "";
+    try {
+      const response = await fetchImpl(`${API}/guilds/${guildId}/members/${userId}`, {
+        method: "PATCH",
+        headers: headersFor(token, userAgent),
+        body: JSON.stringify({ communication_disabled_until: null }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`HTTP ${response.status}${detail ? `: ${detail.slice(0, 150)}` : ""}`);
+      }
+      log(`[commands] timeout cleared for ${userId} by ${by}`);
+      await reply(interaction, `Timeout cleared for <@${userId}>.`);
+      if (moderation?.logChannel) {
+        await fetchImpl(`${API}/channels/${moderation.logChannel}/messages`, {
+          method: "POST",
+          headers: headersFor(token, userAgent),
+          body: JSON.stringify({
+            content: `Timeout cleared for <@${userId}> by <@${by}>.`,
+            allowed_mentions: { parse: [] },
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+      }
+    } catch (error) {
+      await reply(interaction, `I could not clear the timeout: ${error.message}`);
+    }
+  }
+
   async function handle(interaction) {
+    if (interaction?.type === 3) {
+      await handleButton(interaction);
+      return;
+    }
     if (interaction?.type !== 2) return;
     const { name, values } = parse(interaction);
     const who = interaction?.member?.user?.username ?? interaction?.user?.username ?? "someone";
