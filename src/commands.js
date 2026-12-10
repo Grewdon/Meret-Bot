@@ -13,12 +13,22 @@ import { fileURLToPath } from "node:url";
 import { ROOM_EVENTS, parseRoomUrl } from "./archipelago.js";
 import { loadConfig } from "./config.js";
 import { readStats } from "./moderation.js";
+import { renderRules } from "./rules.js";
 
 const API = "https://discord.com/api/v10";
 const CONFIG_FILE = fileURLToPath(new URL("../config.json", import.meta.url));
 
 /** Administrator and Manage Guild: who may retune the bot. */
 const STAFF_PERMISSIONS = (1n << 3n) | (1n << 5n);
+
+/** Staff, plus Moderate Members: who may edit the blocklist or publish the rules. */
+const MODERATOR_PERMISSIONS = STAFF_PERMISSIONS | (1n << 40n);
+
+/** Channel types a room update can get its own thread in: text, announcement, forum, threads. */
+const THREADABLE_TYPES = new Set([0, 5, 10, 11, 12, 15]);
+
+/** Channel types the rules embed can be posted in: text and announcement. */
+const POSTABLE_TYPES = new Set([0, 5]);
 
 /** The bot's own id, which is the first part of its token in base64. */
 export function applicationIdFromToken(token) {
@@ -68,9 +78,52 @@ export const COMMANDS = [
               { name: "mentions", value: "mentions" },
               { name: "emoji", value: "emoji" },
               { name: "spam repeats", value: "spam" },
+              { name: "minimum account age in days (0 = off)", value: "age" },
             ],
           },
           { type: 4, name: "value", description: "The new limit", required: true },
+        ],
+      },
+      {
+        type: 1,
+        name: "word",
+        description: "Blocklist words, for staff and moderators",
+        options: [
+          {
+            type: 3,
+            name: "action",
+            description: "add, remove or list",
+            required: true,
+            choices: [
+              { name: "add", value: "add" },
+              { name: "remove", value: "remove" },
+              { name: "list", value: "list" },
+            ],
+          },
+          { type: 3, name: "word", description: "The word or phrase (not needed for list)", required: false },
+        ],
+      },
+      {
+        type: 1,
+        name: "rules",
+        description: "Post the rules from config.json, or preview them, for staff and moderators",
+        options: [
+          {
+            type: 3,
+            name: "action",
+            description: "post (default) or preview",
+            required: false,
+            choices: [
+              { name: "post", value: "post" },
+              { name: "preview", value: "preview" },
+            ],
+          },
+          {
+            type: 7,
+            name: "channel",
+            description: "Where to post (default: the channel in config.json)",
+            required: false,
+          },
         ],
       },
       {
@@ -151,9 +204,11 @@ export async function registerCommands({
 export function applyOverrides(moderation, overrides = {}) {
   if (!moderation) return moderation;
   if (Array.isArray(overrides.exemptRoles)) moderation.exemptRoles = [...overrides.exemptRoles];
+  if (Array.isArray(overrides.blockedWords)) moderation.blockedWords = [...overrides.blockedWords];
   if (Number.isFinite(overrides.maxMentions)) moderation.maxMentions = overrides.maxMentions;
   if (Number.isFinite(overrides.maxEmoji)) moderation.maxEmoji = overrides.maxEmoji;
   if (Number.isFinite(overrides.spamRepeats)) moderation.spam.repeatCount = overrides.spamRepeats;
+  if (Number.isFinite(overrides.minAccountDays)) moderation.minAccountDays = overrides.minAccountDays;
   return moderation;
 }
 
@@ -189,12 +244,21 @@ export function createCommandHandler({
   token,
 } = {}) {
   async function reply(interaction, content) {
+    await respond(interaction, { content: String(content).slice(0, 1900) });
+  }
+
+  async function replyEmbed(interaction, embed) {
+    await respond(interaction, { embeds: [embed] });
+  }
+
+  /** One ephemeral answer, whether it carries text, an embed, or both. */
+  async function respond(interaction, data) {
     const url = `${API}/interactions/${interaction.id}/${interaction.token}/callback`;
     try {
       const response = await fetchImpl(url, {
         method: "POST",
         headers: { "content-type": "application/json", "user-agent": userAgent },
-        body: JSON.stringify({ type: 4, data: { content: String(content).slice(0, 1900), flags: 64 } }),
+        body: JSON.stringify({ type: 4, data: { ...data, flags: 64 } }),
         signal: AbortSignal.timeout(15000),
       });
       if (!response.ok) warn(`[commands] could not answer an interaction (HTTP ${response.status})`);
@@ -210,16 +274,47 @@ export function createCommandHandler({
     return { name: sub?.name ?? "", values };
   }
 
-  function mayUse(interaction) {
+  function permissionsOf(interaction) {
     try {
-      return (BigInt(interaction?.member?.permissions ?? "0") & STAFF_PERMISSIONS) !== 0n;
+      return BigInt(interaction?.member?.permissions ?? "0");
     } catch {
-      return false;
+      return 0n;
     }
+  }
+
+  function mayUse(interaction) {
+    return (permissionsOf(interaction) & STAFF_PERMISSIONS) !== 0n;
+  }
+
+  /** Staff or a member with Moderate Members, so the Mod role can manage the blocklist. */
+  function mayModerate(interaction) {
+    return (permissionsOf(interaction) & MODERATOR_PERMISSIONS) !== 0n;
   }
 
   function thresholdLine() {
     return `${moderation.maxMentions} mentions, ${moderation.maxEmoji} emoji, ${moderation.spam.repeatCount} repeats in ${moderation.spam.windowSeconds}s`;
+  }
+
+  /**
+   * The channel's type, from the interaction's resolved data when Discord sent it, else
+   * from the API. Null means "could not tell", which must not block a good channel.
+   */
+  async function channelTypeOf(interaction, channelId) {
+    const resolved = interaction?.data?.resolved?.channels ?? {};
+    const known = resolved?.[channelId]?.type;
+    if (typeof known === "number") return known;
+    if (!token) return null;
+    try {
+      const response = await fetchImpl(`${API}/channels/${channelId}`, {
+        headers: { authorization: `Bot ${token}`, "user-agent": userAgent },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) return null;
+      const channel = await response.json();
+      return typeof channel?.type === "number" ? channel.type : null;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -267,6 +362,26 @@ export function createCommandHandler({
       return;
     }
 
+    // Room updates go in a thread, and only some channels can hold one. Catching that
+    // here stops a room being aimed at a DM, where every post would fail quietly.
+    const type = await channelTypeOf(interaction, channel);
+    if (type !== null && !THREADABLE_TYPES.has(type)) {
+      const why =
+        type === 1 || type === 3
+          ? "that is a direct message channel, and a DM cannot hold a thread"
+          : type === 2
+            ? "that is a voice channel"
+            : type === 4
+              ? "that is a category"
+              : `that channel type (${type}) cannot hold a thread`;
+      await reply(
+        interaction,
+        `I cannot put room updates in <#${channel}>: ${why}. Pick a text channel: ` +
+          "`/meret room url:<link> channel:<#channel>`.",
+      );
+      return;
+    }
+
     overrides.archipelago = {
       id: current?.id ?? "grewdon-room",
       url: target.url,
@@ -280,7 +395,7 @@ export function createCommandHandler({
     await reply(
       interaction,
       [
-        `Following ${target.url} now, and posting to <#${channel}>.`,
+        `Following ${target.url} now, and posting to <#${channel}> in a thread.`,
         "The next check records where the room stands and posts nothing, so its backlog is not dumped.",
         "After that it posts new items, finished goals, new hints and a port change.",
         "This is saved beside the state file, so a restart or redeploy keeps it.",
@@ -288,11 +403,135 @@ export function createCommandHandler({
     );
   }
 
+  async function handleWord(interaction, values) {
+    if (!Array.isArray(moderation.blockedWords)) moderation.blockedWords = [];
+    const words = moderation.blockedWords;
+    const action = values.action ?? "list";
+
+    if (action === "list") {
+      const sorted = [...words].sort();
+      await reply(
+        interaction,
+        sorted.length
+          ? `${sorted.length} blocked word(s). A longer word that starts with one of these is caught too.\n` +
+              sorted.map((word) => `• ${word}`).join("\n").slice(0, 1700)
+          : "The blocklist is empty. Add one with `/meret word action:add word:<text>`.",
+      );
+      return;
+    }
+
+    const word = String(values.word ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    if (!word) {
+      await reply(interaction, "Give me the word or phrase to block.");
+      return;
+    }
+    if (word.length > 60) {
+      await reply(interaction, "That is longer than 60 characters, which is the limit for one entry.");
+      return;
+    }
+
+    if (action === "add") {
+      if (words.includes(word)) {
+        await reply(interaction, `"${word}" is already on the blocklist.`);
+        return;
+      }
+      if (words.length >= 200) {
+        await reply(interaction, "The blocklist is full (200 entries). Remove one first.");
+        return;
+      }
+      words.push(word);
+    } else {
+      const index = words.indexOf(word);
+      if (index < 0) {
+        await reply(interaction, `"${word}" is not on the blocklist.`);
+        return;
+      }
+      words.splice(index, 1);
+    }
+
+    overrides.blockedWords = [...words];
+    await persist?.(overrides);
+    log(`[commands] blocklist ${action}: ${word} (${words.length} now)`);
+    await reply(
+      interaction,
+      `${action === "add" ? "Added" : "Removed"} "${word}". ${words.length} entr${words.length === 1 ? "y" : "ies"} ` +
+        "on the blocklist now; this survives a restart.",
+    );
+  }
+
+  async function handleRules(interaction, values) {
+    let config;
+    try {
+      config = await loadConfig(CONFIG_FILE);
+    } catch (error) {
+      await reply(interaction, `config.json could not be read: ${error.message}`);
+      return;
+    }
+    if (!config.rules) {
+      await reply(
+        interaction,
+        "config.json has no \"rules\" block yet. Add one, and I can publish it without a hand-made embed.",
+      );
+      return;
+    }
+
+    const embed = renderRules(config.rules, moderation);
+    if ((values.action ?? "post") === "preview") {
+      await replyEmbed(interaction, embed);
+      return;
+    }
+
+    const channel = String(values.channel ?? "").trim() || config.rules.channel;
+    if (!/^\d{5,25}$/.test(channel)) {
+      await reply(interaction, "Give me the channel: `/meret rules channel:<#channel>`.");
+      return;
+    }
+    const type = await channelTypeOf(interaction, channel);
+    if (type !== null && !POSTABLE_TYPES.has(type)) {
+      await reply(interaction, `I cannot post the rules in <#${channel}>; pick a text channel.`);
+      return;
+    }
+
+    try {
+      const response = await fetchImpl(`${API}/channels/${channel}/messages`, {
+        method: "POST",
+        headers: headersFor(token, userAgent),
+        body: JSON.stringify({ embeds: [embed] }),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`HTTP ${response.status}${detail ? `: ${detail.slice(0, 150)}` : ""}`);
+      }
+      const posted = await response.json().catch(() => null);
+      log(`[commands] rules posted in ${channel}`);
+      await reply(
+        interaction,
+        `Posted the rules in <#${channel}>${posted?.id ? ` (message ${posted.id})` : ""}.`,
+      );
+    } catch (error) {
+      await reply(interaction, `I could not post the rules: ${error.message}`);
+    }
+  }
+
   async function handle(interaction) {
     if (interaction?.type !== 2) return;
     const { name, values } = parse(interaction);
     const who = interaction?.member?.user?.username ?? interaction?.user?.username ?? "someone";
     log(`[commands] /meret ${name} from ${who}`);
+
+    // The blocklist and the published rules are moderator work; everything else that
+    // changes a setting stays with Administrators and Manage Server holders.
+    if (name === "word" || name === "rules") {
+      if (!mayModerate(interaction)) {
+        await reply(interaction, "Only moderators (Moderate Members) and Administrators can use this.");
+        return;
+      }
+      if (name === "word") await handleWord(interaction, values);
+      else await handleRules(interaction, values);
+      return;
+    }
+
     if (!mayUse(interaction)) {
       await reply(interaction, "Only Administrators and Manage Server holders can use /meret.");
       return;
@@ -311,12 +550,23 @@ export function createCommandHandler({
       const live = status?.() ?? {};
       const cached = Array.isArray(live.staff) ? live.staff[0] : null;
       const room = await activeRoom();
+      const words = Array.isArray(moderation.blockedWords) ? moderation.blockedWords.length : 0;
       await reply(
         interaction,
         [
           `**Meret** — ${live.state ?? "unknown"}${live.presence ? `, presence \`${live.presence}\`` : ""}`,
           `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} exempt role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
           `limits: ${thresholdLine()}`,
+          `blocklist: ${words} word(s) • account gate: ${
+            Number(moderation.minAccountDays ?? 0) > 0
+              ? `accounts younger than ${moderation.minAccountDays} day(s)`
+              : "off"
+          }`,
+          `raid watch: ${
+            moderation.raid?.enabled
+              ? `on (${moderation.raid.members} members in ${moderation.raid.windowSeconds}s)`
+              : "off"
+          }`,
           `messages read: ${readStats.messages} (${readStats.withText} with text)` +
             (readStats.messages > 0 && readStats.withText === 0
               ? " — no text is arriving, so turn on the Message Content intent in the Developer Portal"
@@ -328,7 +578,7 @@ export function createCommandHandler({
             ? `room: ${room.url} → <#${room.channel}> (${room.source})`
             : "room: none — set one with /meret room url:<link>",
           live.lastCheck
-            ? `last feed check: ${live.lastCheck.finishedAt} (exit ${live.lastCheck.code})`
+            ? `last feed check: ${lastCheckPlaceholder(live.lastCheck)}`
             : "last feed check: none yet",
         ].join("\n"),
       );
@@ -370,12 +620,22 @@ export function createCommandHandler({
       } else if (values.setting === "spam") {
         moderation.spam.repeatCount = clamp(value, 2, 20);
         overrides.spamRepeats = moderation.spam.repeatCount;
+      } else if (values.setting === "age") {
+        moderation.minAccountDays = clamp(value, 0, 365);
+        overrides.minAccountDays = moderation.minAccountDays;
       } else {
         await reply(interaction, "I do not know that setting.");
         return;
       }
       await persist?.(overrides);
-      await reply(interaction, `Updated. Limits are now ${thresholdLine()}.`);
+      await reply(
+        interaction,
+        values.setting === "age"
+          ? moderation.minAccountDays > 0
+            ? `Messages from accounts younger than ${moderation.minAccountDays} day(s) are now removed.`
+            : "The account age gate is off."
+          : `Updated. Limits are now ${thresholdLine()}.`,
+      );
       return;
     }
 
