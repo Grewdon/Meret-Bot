@@ -76,6 +76,20 @@ function wordPatterns(words) {
   return patterns;
 }
 
+/**
+ * True when a link in the text points at a blocked domain. The image check only sees
+ * attachments, so a bare link to an adult site needs this rule of its own.
+ * A host matches its own domain and any subdomain (de.pornhub.com), never a lookalike
+ * that merely ends in the same letters (notpornhub.com), because the dot is required.
+ */
+function hasBlockedDomain(content, domains) {
+  const list = Array.isArray(domains) ? domains : [];
+  const text = String(content ?? "").toLowerCase();
+  if (!list.length || !text) return false;
+  const hosts = text.match(/[a-z0-9-]+(?:\.[a-z0-9-]+)+/g) ?? [];
+  return hosts.some((host) => list.some((domain) => host === domain || host.endsWith(`.${domain}`)));
+}
+
 /** True when the text uses a blocklisted word. */
 function hasBlockedWord(content, words) {
   const list = Array.isArray(words) ? words : [];
@@ -164,6 +178,10 @@ export function checkMessage(message, rules, flood, staff) {
 
   if (rules.blockInvites && INVITE.test(content)) {
     return { rule: "invite link", reason: "posted a Discord invite" };
+  }
+
+  if (hasBlockedDomain(content, rules.blockedDomains)) {
+    return { rule: "blocked domain", reason: "posted a link to a blocked domain" };
   }
 
   if (hasBlockedWord(content, rules.blockedWords)) {
