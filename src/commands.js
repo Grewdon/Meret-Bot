@@ -554,7 +554,7 @@ export function createCommandHandler({
         interaction,
         [
           `**Meret** — ${live.state ?? "unknown"}${live.presence ? `, presence \`${live.presence}\`` : ""}`,
-          `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
+          `moderation: \`${moderation.action}\` — ${moderation.exemptUsers.length} exempt user(s), ${moderation.exemptRoles.length} exempt role(s), ${moderation.exemptChannels.length} exempt channel(s)`,
           `limits: ${thresholdLine()}`,
           `blocklist: ${words} word(s) • account gate: ${
             Number(moderation.minAccountDays ?? 0) > 0
