@@ -58,11 +58,23 @@ function inviteNote() {
   return "**Meret:** removes Discord invite links.";
 }
 
+const LEVEL_NAMES = { 1: "revealing", 2: "implied nudity", 3: "explicit nudity" };
+
+function nsfwNote(moderation) {
+  const nsfw = moderation?.nsfw;
+  if (!nsfw?.enabled) return null;
+  return (
+    `**Meret:** checks the images in a message and removes the message when an image reaches ` +
+    `level ${nsfw.blockLevel} (${LEVEL_NAMES[nsfw.blockLevel] ?? "explicit"}) or worse.`
+  );
+}
+
 const NOTES = {
   blocklist: blocklistNote,
   automod: automodNote,
   raid: raidNote,
   invites: inviteNote,
+  nsfw: nsfwNote,
 };
 
 /** The line for one note name; an unknown name is config.js's job to refuse. */

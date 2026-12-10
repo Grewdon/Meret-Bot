@@ -76,6 +76,8 @@ function roomOf(room, where) {
 }
 
 const MODERATION_ACTIONS = ["delete", "timeout", "shadow"];
+// How the SFW API treats drawn pictures; see github.com/sfwbot/sfwapi-js.
+const ART_POLICIES = ["same_as_photos", "allow", "block_from_1", "block_from_2", "block_from_3"];
 
 function idsOf(value, where) {
   const raw = Array.isArray(value) ? value : [value ?? ""];
@@ -135,6 +137,11 @@ function moderationOf(raw) {
     .slice(0, 5)
     .map((minutes) => Math.min(Math.max(Math.round(minutes), 1), 10080));
   const raid = raw.raid && typeof raw.raid === "object" ? raw.raid : {};
+  const nsfw = raw.nsfw && typeof raw.nsfw === "object" ? raw.nsfw : {};
+  const art = String(nsfw.art ?? "same_as_photos").trim().toLowerCase();
+  if (!ART_POLICIES.includes(art)) {
+    throw new Error(`moderation.nsfw.art must be one of: ${ART_POLICIES.join(", ")}.`);
+  }
 
   return {
     enabled: raw.enabled !== false,
@@ -164,6 +171,16 @@ function moderationOf(raw) {
       windowSeconds: number(raid.windowSeconds, 60, 10, 600),
       tenureHours: number(raid.tenureHours, 24, 1, 720),
     },
+    // Image checks cost one API credit each, so the hour is capped. 0 keeps them off
+    // without deleting the block, and "blockLevel" 2 is "implied nudity and worse".
+    nsfw: {
+      enabled: nsfw.enabled === true,
+      blockLevel: number(nsfw.blockLevel, 2, 1, 3),
+      blockObjects: nsfw.blockObjects === true,
+      art,
+      maxPerMessage: number(nsfw.maxPerMessage, 3, 1, 6),
+      maxPerHour: number(nsfw.maxPerHour, 60, 1, 500),
+    },
     // 0 turns the new-account gate off; any other value is the age in days a member's
     // account needs before their messages are judged like everyone else's.
     minAccountDays: number(raw.minAccountDays, 0, 0, 365),
@@ -173,7 +190,7 @@ function moderationOf(raw) {
   };
 }
 
-const RULE_NOTES = ["blocklist", "automod", "raid", "invites"];
+const RULE_NOTES = ["blocklist", "automod", "raid", "invites", "nsfw"];
 
 /**
  * The optional "rules" block: the server's rules as text, plus which Meret lines belong
