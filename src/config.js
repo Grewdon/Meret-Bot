@@ -1,5 +1,4 @@
 import { readFile } from "node:fs/promises";
-import { ROOM_EVENTS, parseRoomUrl } from "./archipelago.js";
 
 export const KINDS = ["youtube", "twitch", "social", "rss"];
 
@@ -25,54 +24,6 @@ function channelOf(value, where) {
     );
   }
   return channel;
-}
-
-function eventsOf(value, where) {
-  if (value === undefined) return [...ROOM_EVENTS];
-  const raw = Array.isArray(value) ? value : [value];
-  const events = raw.map((entry) => String(entry ?? "").trim().toLowerCase()).filter(Boolean);
-  if (!events.length) {
-    throw new Error(`${where}.events must name at least one of: ${ROOM_EVENTS.join(", ")}.`);
-  }
-  for (const event of events) {
-    if (!ROOM_EVENTS.includes(event)) {
-      throw new Error(`${where}.events has "${event}"; allowed values are ${ROOM_EVENTS.join(", ")}.`);
-    }
-  }
-  return [...new Set(events)];
-}
-
-function roomOf(room, where) {
-  if (!room || typeof room !== "object") throw new Error(`${where} must be an object.`);
-
-  const id = String(room.id ?? "").trim();
-  if (!id) throw new Error(`${where} needs an "id", a short unique name such as "grewdon-room".`);
-
-  let target;
-  try {
-    target = parseRoomUrl(room.url);
-  } catch (error) {
-    throw new Error(`${where}.url ${error.message}`);
-  }
-
-  // Rooms must name their channel: unlike a feed source, they never fall back to
-  // DISCORD_CHANNEL_ID, so multiworld traffic cannot land in the media channel by
-  // accident just because the room block forgot its "channel".
-  const channel = channelOf(room.channel, where);
-  if (!channel) {
-    throw new Error(
-      `${where} needs "channel": the id of the channel this room posts in. Archipelago rooms never post to DISCORD_CHANNEL_ID, so pick a channel explicitly.`,
-    );
-  }
-
-  return {
-    id,
-    url: target.url,
-    name: String(room.name ?? id).trim() || id,
-    mentions: mentionsOf(room.mention, where),
-    channel,
-    events: eventsOf(room.events, where),
-  };
 }
 
 const MODERATION_ACTIONS = ["delete", "timeout", "shadow"];
@@ -247,9 +198,8 @@ export async function loadConfig(file) {
   }
 
   const sources = Array.isArray(parsed?.sources) ? parsed.sources : [];
-  const rooms = Array.isArray(parsed?.archipelago) ? parsed.archipelago : [];
-  if (!sources.length && !rooms.length) {
-    throw new Error(`${file} needs a non-empty "sources" array, or an "archipelago" array with at least one room.`);
+  if (!sources.length) {
+    throw new Error(`${file} needs a non-empty "sources" array.`);
   }
 
   const usedIds = new Set();
@@ -304,15 +254,6 @@ export async function loadConfig(file) {
     };
   });
 
-  const roomIds = new Set();
-  const normalizedRooms = rooms.map((room, index) => {
-    const where = `archipelago[${index}]`;
-    const id = String(room?.id ?? "").trim();
-    if (id && roomIds.has(id)) throw new Error(`${where} reuses the id "${id}".`);
-    if (id) roomIds.add(id);
-    return roomOf(room, where);
-  });
-
   const moderation = moderationOf(parsed.moderation);
   const heartbeat = parsed.heartbeat && typeof parsed.heartbeat === "object" ? parsed.heartbeat : {};
   const alerts = parsed.alerts && typeof parsed.alerts === "object" ? parsed.alerts : {};
@@ -333,7 +274,6 @@ export async function loadConfig(file) {
       ? Math.min(parsed.maxAgeDays, 365)
       : 0,
     sources: normalized.filter((source) => source.enabled !== false),
-    archipelago: normalizedRooms,
     rules: rulesOf(parsed.rules),
     moderation,
     heartbeat: {
