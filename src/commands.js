@@ -578,7 +578,7 @@ export function createCommandHandler({
             ? `room: ${room.url} → <#${room.channel}> (${room.source})`
             : "room: none — set one with /meret room url:<link>",
           live.lastCheck
-            ? `last feed check: ${lastCheckPlaceholder(live.lastCheck)}`
+            ? `last feed check: ${live.lastCheck.finishedAt} (exit ${live.lastCheck.code})`
             : "last feed check: none yet",
         ].join("\n"),
       );
