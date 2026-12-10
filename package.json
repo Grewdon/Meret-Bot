@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=20"
   },
+  "dependencies": {
+    "@sfwapi/sdk": "^0.1.2"
+  },
   "scripts": {
     "start": "node src/gateway.js",
     "poll": "node src/index.js",

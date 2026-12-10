@@ -1,5 +1,6 @@
-# The bot has no dependencies, so there is nothing to install: copy the code and run it.
-# Node 22 is the smallest version with a built-in WebSocket, which gateway mode needs.
+# One dependency, the SFW API client for the NSFW image check. The bot runs without it:
+# the check then logs that it is off. Node 22 is the smallest version with a built-in
+# WebSocket, which gateway mode needs.
 FROM node:22-alpine
 
 WORKDIR /app
@@ -8,6 +9,7 @@ ENV INTERVAL=300 \
     STATE=/data/state.json
 
 COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
 COPY src ./src
 COPY bin ./bin
 COPY config.json ./

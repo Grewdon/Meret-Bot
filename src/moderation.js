@@ -127,6 +127,28 @@ export function noteMessage(message) {
 }
 
 /**
+ * True when this message must not be judged at all: other bots (that includes this one's
+ * own alerts), exempt members, members holding an exempt role, staff, exempt channels.
+ * The image check asks the same question, so a picture from an admin is left alone just
+ * like their words are.
+ */
+export function isExempt(message, rules, staff) {
+  const authorId = message?.author?.id ?? "";
+  if (!rules?.enabled || !authorId) return true;
+  if (message.author?.bot) return true;
+  if (rules.exemptUsers.includes(authorId)) return true;
+  // Administrators, Manage Guild holders and the guild owner: the server says who runs
+  // it, so nobody has to keep those role ids in config.json.
+  if (staff?.skips(message)) return true;
+  // The gateway sends message.member.roles for guild messages, so staff are recognised
+  // by role and stay exempt even after they change nickname or add another role.
+  const roles = Array.isArray(message.member?.roles) ? message.member.roles : [];
+  const exemptRoles = rules.exemptRoles ?? [];
+  if (exemptRoles.length && roles.some((roleId) => exemptRoles.includes(roleId))) return true;
+  return rules.exemptChannels.includes(message.channel_id);
+}
+
+/**
  * The first broken rule for one message, or null. `rules` is config.json's moderation
  * block as normalised by src/config.js; `flood` tracks repeats and may be omitted.
  * `staff` is an optional src/staff.js watch: it answers whether the sender runs the
@@ -137,19 +159,8 @@ export function checkMessage(message, rules, flood, staff) {
   const authorId = message?.author?.id ?? "";
   if (authorId) noteMessage(message);
   if (!rules?.enabled || !authorId || !content.trim()) return null;
-  // Never act on other bots (that includes this one's own alerts), on exempt members,
-  // on members holding an exempt role, or in exempt channels.
-  if (message.author?.bot) return null;
-  if (rules.exemptUsers.includes(authorId)) return null;
-  // Administrators, Manage Guild holders and the guild owner: the server says who runs
-  // it, so nobody has to keep those role ids in config.json.
-  if (staff?.skips(message)) return null;
-  // The gateway sends message.member.roles for guild messages, so staff are recognised
-  // by role and stay exempt even after they change nickname or add another role.
+  if (isExempt(message, rules, staff)) return null;
   const roles = Array.isArray(message.member?.roles) ? message.member.roles : [];
-  const exemptRoles = rules.exemptRoles ?? [];
-  if (exemptRoles.length && roles.some((roleId) => exemptRoles.includes(roleId))) return null;
-  if (rules.exemptChannels.includes(message.channel_id)) return null;
 
   if (rules.blockInvites && INVITE.test(content)) {
     return { rule: "invite link", reason: "posted a Discord invite" };
