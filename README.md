@@ -257,6 +257,7 @@ block to `config.json` (there is a disabled one there already, ready to fill in)
 | `action` | `delete` | `delete`, `timeout` (delete plus `timeoutMinutes`, 1–10080) or `shadow` (report what it would remove, change nothing). |
 | `blockInvites` | `true` | Delete `discord.gg/…` and `discord.com/invite/…` links. |
 | `blockedWords` | `[]` | Case-insensitive substrings. Also used by `moderate:setup`. |
+| `blockedDomains` | `[]` | Bare domains whose links are removed from a message, such as `pornhub.com`. A subdomain is caught too. The image check only reads attachments, so a link needs this list. |
 | `regex` | `[]` | Extra patterns, matched case-insensitively. |
 | `maxMentions` | `6` | User and role mentions allowed in one message. |
 | `maxCapsPercent` / `maxCapsLength` | `70` / `12` | Shouting, once the message has at least that many letters. |
@@ -308,8 +309,8 @@ are not counted by the repeat tracker.
 With `dmOffender` the member gets a short DM naming the rule and, if there is one, the
 timeout. Closed DMs are logged and otherwise ignored. `escalation` replaces the fixed
 timeout with a ladder: the first offence in `resetHours` gets `steps[0]` minutes, the
-second `steps[1]`, and so on, capped at a week. Strike counts are in memory, so a
-restart forgives.
+second `steps[1]`, and so on, capped at a week. Strike counts are saved in
+`runtime-strikes.json` beside the state file, so a restart does not forgive them.
 
 #### Raid watch
 
@@ -328,6 +329,7 @@ editing `config.json` on a phone:
 | `/meret status` | Connection state, presence, moderation mode, current limits, how many staff roles are known, and the last feed check. |
 | `/meret exempt-role action:add role:@Role` | Never action members with that role (also `action:remove`). |
 | `/meret threshold setting:mentions value:8` | Change the mention, emoji or repeat limit. |
+| `/meret rules action:post` | Post the rules embed. The next run edits that same message instead of posting a second copy, so the numbers stay true after `/meret threshold`. |
 
 Replies are ephemeral. Changes apply immediately and are saved to
 `runtime-overrides.json` beside the state file, so they survive a restart and a
@@ -354,6 +356,17 @@ With Node, use `node src/index.js` instead and pass `--env-file=.env`.
 
 The bot runs on GitHub Actions or on a box you own. For Docker, systemd timer,
 plain loop and cron setups, see [docs/self-hosting.md](docs/self-hosting.md).
+
+## How Meret runs for the Troupe
+
+She does not run on GitHub Actions. See [docs/meret-on-sillydev.md](docs/meret-on-sillydev.md).
+
+- **Host:** a Sillydev Node container. `MAIN_FILE` is `start.js`, which sets the presence and the key files, then starts `src/gateway.js`.
+- **Keys:** `meret-token`, `meret-twitch` and `meret-sfw` sit beside the code. A file wins over the environment, and none of them belong in the repo.
+- **Deploy:** a push to `main` is deployed by the panel; a restart picks the new files up.
+- **Before a push:** `npm run check`. The `check` workflow runs it again on every push.
+- **After a push:** `node scripts/deploy-check.js` restarts her and waits for `connected as Meret`.
+- **While she runs:** `scripts/watchdog.js` alerts when the heartbeat message stops changing.
 
 ## How it works
 
@@ -403,3 +416,4 @@ an announcement.
 | Twitch warning about credentials | Add `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, or remove the Twitch source. |
 | `/meret` does not appear | Global commands can take an hour; check the log for `[commands] /meret registered`. |
 | A staff member was actioned | Their role must carry *Administrator* or *Manage Guild*, or add it with `/meret exempt-role`. |
+| Meret is quiet and the log shows nothing | Check the age of the heartbeat message and the last watchdog run in Actions, then restart from the panel. |
