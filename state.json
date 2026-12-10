@@ -114,6 +114,7 @@
         "https://x.com/Grewdon_GG21/status/1571608194044272641",
         "https://x.com/Grewdon_GG21/status/1560853928710848512",
         "https://x.com/Grewdon_GG21/status/1559659241157185536",
+        "https://x.com/Grewdon_GG21/status/159expanded",
         "https://x.com/Grewdon_GG21/status/1559591231167926272",
         "https://x.com/Grewdon_GG21/status/1558545835121446913",
         "https://x.com/Grewdon_GG21/status/1558284410134286336",
@@ -139,51 +140,9 @@
       "checkedAt": "2026-12-10T08:26:28.813Z",
       "failures": 0,
       "lastError": null
-    },
-    "grewdon-room": {
-      "failures": 0,
-      "lastError": null
     }
   },
   "channels": {
     "Grewdon_GG21": "UCay8Dju11pGX6IMRg6jlyfg"
-  },
-  "archipelago": {
-    "rooms": {
-      "grewdon-room": {
-        "tracker": "qaSry3G2RuWw8lS0X1Izvg",
-        "port": 50444,
-        "checkedAt": "2026-12-10T08:26:21.900Z",
-        "slots": {
-          "1": {
-            "items": 1,
-            "checks": 0,
-            "goal": false,
-            "name": "Grewdon-LSW"
-          },
-          "2": {
-            "items": 5,
-            "checks": 15,
-            "goal": false,
-            "name": "Grewdon-TLA"
-          },
-          "3": {
-            "items": 2,
-            "checks": 0,
-            "goal": false,
-            "name": "Hades_RozDeca"
-          },
-          "4": {
-            "items": 7,
-            "checks": 0,
-            "goal": false,
-            "name": "LM_Star128"
-          }
-        },
-        "hintKeys": [],
-        "threadId": null,
-        "threadOfChannel": "1578644177795682394"
-      }
-    }
   }
 }

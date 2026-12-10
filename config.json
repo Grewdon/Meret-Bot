@@ -36,7 +36,12 @@
     "maxEmoji": 12,
     "dmOffender": true,
     "escalation": {
-      "steps": [5, 30, 120, 1440],
+      "steps": [
+        5,
+        30,
+        120,
+        1440
+      ],
       "resetHours": 168
     },
     "raid": {
@@ -62,7 +67,10 @@
       {
         "name": "Be Nice and Keep It Clean",
         "text": "No rude remarks aimed at yourself or others. No NSFW content.",
-        "notes": ["blocklist", "nsfw"]
+        "notes": [
+          "blocklist",
+          "nsfw"
+        ]
       },
       {
         "name": "No Politics or Religion",
@@ -77,7 +85,10 @@
       {
         "name": "No Spam, Raiding or Nagging Staff",
         "text": "Don't spam. No raiding (Minecraft illager raids do not count). Don't nag staff, which means the Mod role and Grewdon. Don't rejoin right after a kick: that is a ban.",
-        "notes": ["automod", "raid"]
+        "notes": [
+          "automod",
+          "raid"
+        ]
       },
       {
         "name": "No Personal Info or Money Requests",
@@ -92,7 +103,10 @@
       {
         "name": "Follow Discord TOS",
         "text": "https://discord.com/terms\n\nNo piracy: don't share game files or ROMs. You must be 13 or older to be here.",
-        "notes": ["blocklist", "invites"]
+        "notes": [
+          "blocklist",
+          "invites"
+        ]
       }
     ]
   },
@@ -110,37 +124,36 @@
       "kind": "twitch",
       "name": "Twitch",
       "handle": "grewdon_gg21",
-      "mention": ["<@&632713087664914501>"]
+      "mention": [
+        "<@&632713087664914501>"
+      ]
     },
     {
       "id": "youtube",
       "kind": "youtube",
       "name": "YouTube",
       "handle": "@Grewdon_GG21",
-      "mention": ["<@&632713527257202691>"]
+      "mention": [
+        "<@&632713527257202691>"
+      ]
     },
     {
       "id": "x",
       "kind": "social",
       "name": "X",
       "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml",
-      "mention": ["<@&653323592364195859>"]
+      "mention": [
+        "<@&653323592364195859>"
+      ]
     },
     {
       "id": "bluesky",
       "kind": "social",
       "name": "Bluesky",
       "url": "https://bsky.app/profile/grewdon.bsky.social/rss",
-      "mention": ["<@&1565240024323203112>"]
-    }
-  ],
-  "archipelago": [
-    {
-      "id": "grewdon-room",
-      "url": "https://archipelago.gg/room/lB7QmdvDRByj9QvloDV-1g",
-      "name": "Grewdon's multiworld",
-      "channel": "1578644177795682394",
-      "events": ["items", "goals", "hints", "port"]
+      "mention": [
+        "<@&1565240024323203112>"
+      ]
     }
   ]
 }
