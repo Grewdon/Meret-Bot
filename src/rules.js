@@ -28,7 +28,8 @@ function automodNote(moderation) {
   const minAccountDays = Number(moderation.minAccountDays ?? 0);
   if (minAccountDays > 0) {
     parts.push(
-      `Messages from accounts younger than ${minAccountDays} day${minAccountDays === 1 ? "" : "s"} are removed too.`,
+      `Messages from accounts younger than ${minAccountDays} day${minAccountDays === 1 ? "" : "s"} are removed too, ` +
+        "unless the member already holds a role.",
     );
   }
   if (moderation.escalation?.enabled && moderation.escalation.steps.length) {

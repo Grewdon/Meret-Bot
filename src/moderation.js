@@ -197,7 +197,10 @@ export function checkMessage(message, rules, flood, staff) {
   // night of cleanup; 0 in config.json turns it off.
   const minAccountDays = Number(rules.minAccountDays ?? 0);
   if (minAccountDays > 0) {
-    const age = accountAgeDays(authorId);
+    // A member who already holds a role was let in by someone, so the gate is for the
+    // stranger with a brand-new account. @everyone is on every member and does not count.
+    const holdsRole = roles.some((roleId) => roleId !== message.guild_id);
+    const age = holdsRole ? null : accountAgeDays(authorId);
     if (age !== null && age < minAccountDays) {
       return {
         rule: "young account",
