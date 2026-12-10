@@ -59,6 +59,30 @@ function moderationOf(raw) {
     }
   }
 
+  // A link to an adult site needs its own rule: the NSFW image check only reads
+  // attachments and embeds, so a bare URL in the message text would pass it by.
+  const domains = (Array.isArray(raw.blockedDomains) ? raw.blockedDomains : [raw.blockedDomains ?? ""])
+    .map((entry) =>
+      String(entry ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .replace(/^www\./, "")
+        .replace(/\/.*$/, ""),
+    )
+    .filter(Boolean);
+  const blockedDomains = [...new Set(domains)];
+  if (blockedDomains.length > 200) {
+    throw new Error("moderation.blockedDomains can have at most 200 entries.");
+  }
+  for (const domain of blockedDomains) {
+    if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(domain)) {
+      throw new Error(
+        `moderation.blockedDomains has "${domain}"; use a bare domain such as "example.com", with no path or spaces.`,
+      );
+    }
+  }
+
   const patterns = [];
   for (const [index, entry] of (Array.isArray(raw.regex) ? raw.regex : []).entries()) {
     const source = String(entry ?? "").trim();
@@ -101,6 +125,7 @@ function moderationOf(raw) {
     timeoutMinutes: number(raw.timeoutMinutes, 10, 1, 10080),
     blockInvites: raw.blockInvites !== false,
     blockedWords: words,
+    blockedDomains,
     regex: patterns,
     maxMentions: number(raw.maxMentions, 6, 1, 50),
     maxCapsPercent: number(raw.maxCapsPercent, 70, 50, 100),
