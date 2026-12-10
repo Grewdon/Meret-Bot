@@ -371,22 +371,57 @@ export function createCommandHandler({
       return;
     }
 
-    try {
-      const response = await fetchImpl(`${API}/channels/${channel}/messages`, {
-        method: "POST",
+    // The rules are edited in place once they have been posted: /meret threshold changes
+    // the limits the embed states, and a second post would leave the old numbers in the
+    // channel looking just as official as the new ones.
+    const savedId = String(overrides.rulesMessageId ?? "");
+    const editId = savedId && String(overrides.rulesChannel ?? "") === channel ? savedId : "";
+
+    /** One request for the rules message: PATCH with an id, POST without one. */
+    const write = async (method, id = "") => {
+      const response = await fetchImpl(`${API}/channels/${channel}/messages${id ? `/${id}` : ""}`, {
+        method,
         headers: headersFor(token, userAgent),
         body: JSON.stringify({ embeds: [embed] }),
         signal: AbortSignal.timeout(15000),
       });
-      if (!response.ok) {
-        const detail = await response.text().catch(() => "");
-        throw new Error(`HTTP ${response.status}${detail ? `: ${detail.slice(0, 150)}` : ""}`);
+      const body = await response.text().catch(() => "");
+      return { ok: response.ok, status: response.status, body };
+    };
+
+    try {
+      let edited = false;
+      let result = editId ? await write("PATCH", editId) : null;
+      // A 404 is a message deleted by hand, a 403 a channel the bot lost: either way the
+      // saved id is no use, so the next step posts a fresh copy.
+      if (result?.ok) edited = true;
+      if (!edited) result = await write("POST");
+      if (!result.ok) {
+        throw new Error(`HTTP ${result.status}${result.body ? `: ${result.body.slice(0, 150)}` : ""}`);
       }
-      const posted = await response.json().catch(() => null);
-      log(`[commands] rules posted in ${channel}`);
+
+      let messageId = edited ? editId : "";
+      if (!edited) {
+        try {
+          messageId = String(JSON.parse(result.body)?.id ?? "");
+        } catch {
+          messageId = "";
+        }
+      }
+
+      // Saved beside the moderation overrides, so the next check edits the same message
+      // instead of posting a second one, even after a restart or a redeploy.
+      if (messageId) {
+        overrides.rulesMessageId = messageId;
+        overrides.rulesChannel = channel;
+        await persist?.(overrides);
+      }
+
+      log(`[commands] rules ${edited ? "updated" : "posted"} in ${channel}`);
       await reply(
         interaction,
-        `Posted the rules in <#${channel}>${posted?.id ? ` (message ${posted.id})` : ""}.`,
+        `${edited ? "Updated" : "Posted"} the rules in <#${channel}>` +
+          `${messageId ? ` (message ${messageId})` : ""}.`,
       );
     } catch (error) {
       await reply(interaction, `I could not post the rules: ${error.message}`);
