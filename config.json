@@ -100,7 +100,6 @@
     {
       "id": "twitch",
       "kind": "twitch",
-      "enabled": false,
       "name": "Twitch",
       "handle": "grewdon_gg21",
       "mention": ["<@&632713087664914501>"]
