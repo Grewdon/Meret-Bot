@@ -19,7 +19,7 @@ function count(text, pattern) {
 }
 
 /** Lowercased and whitespace-collapsed, so "Hi  there" and "hi there" count as repeats. */
-export function normalize(text) {
+function normalize(text) {
   return String(text ?? "")
     .toLowerCase()
     .replace(/\s+/g, " ")
@@ -76,21 +76,16 @@ function wordPatterns(words) {
   return patterns;
 }
 
-/** The first blocklisted word this text uses, or null. */
-export function wordHit(content, words) {
+/** True when the text uses a blocklisted word. */
+function hasBlockedWord(content, words) {
   const list = Array.isArray(words) ? words : [];
-  if (!list.length) return null;
   const text = String(content ?? "");
-  if (!text) return null;
-  const patterns = wordPatterns(list);
-  for (let index = 0; index < patterns.length; index += 1) {
-    if (patterns[index].test(text)) return list[index];
-  }
-  return null;
+  if (!list.length || !text) return false;
+  return wordPatterns(list).some((pattern) => pattern.test(text));
 }
 
 /** When a Discord account was made, read from its id; null when the id is not a snowflake. */
-export function accountCreatedAt(userId) {
+function accountCreatedAt(userId) {
   try {
     const id = BigInt(String(userId ?? ""));
     if (id <= 0n) return null;
@@ -101,7 +96,7 @@ export function accountCreatedAt(userId) {
 }
 
 /** Account age in days, or null. */
-export function accountAgeDays(userId, now = Date.now()) {
+function accountAgeDays(userId, now = Date.now()) {
   const created = accountCreatedAt(userId);
   if (!created) return null;
   return (now - created.getTime()) / 86400000;
@@ -122,13 +117,12 @@ function ageText(days) {
  * messages arrive with text. A bot whose Message Content intent is off sees empty
  * messages, and the only symptom of that is silence.
  */
-export const readStats = { messages: 0, withText: 0, lastAt: null };
+export const readStats = { messages: 0, withText: 0 };
 
 /** Counts one guild message from a person; bots do not count. */
 export function noteMessage(message) {
   if (!message || message.author?.bot) return;
   readStats.messages += 1;
-  readStats.lastAt = new Date().toISOString();
   if (typeof message.content === "string" && message.content.trim()) readStats.withText += 1;
 }
 
@@ -161,8 +155,7 @@ export function checkMessage(message, rules, flood, staff) {
     return { rule: "invite link", reason: "posted a Discord invite" };
   }
 
-  const hit = wordHit(content, rules.blockedWords);
-  if (hit) {
+  if (hasBlockedWord(content, rules.blockedWords)) {
     return { rule: "blocked word", reason: "used a word on the blocklist" };
   }
 

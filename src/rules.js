@@ -8,11 +8,6 @@
  */
 import { humanDuration, truncate } from "./util.js";
 
-const WORD_NOTE = "blocklist";
-const AUTOMOD_NOTE = "automod";
-const RAID_NOTE = "raid";
-const INVITE_NOTE = "invites";
-
 function blocklistNote(moderation) {
   const words = Array.isArray(moderation?.blockedWords) ? moderation.blockedWords : [];
   const howMany = words.length
@@ -62,12 +57,16 @@ function inviteNote() {
   return "**Meret:** removes Discord invite links.";
 }
 
+const NOTES = {
+  blocklist: blocklistNote,
+  automod: automodNote,
+  raid: raidNote,
+  invites: inviteNote,
+};
+
+/** The line for one note name; an unknown name is config.js's job to refuse. */
 function noteFor(note, moderation) {
-  if (note === WORD_NOTE) return blocklistNote(moderation);
-  if (note === AUTOMOD_NOTE) return automodNote(moderation);
-  if (note === RAID_NOTE) return raidNote(moderation);
-  if (note === INVITE_NOTE) return inviteNote();
-  return null;
+  return NOTES[note]?.(moderation) ?? null;
 }
 
 /**
@@ -92,9 +91,4 @@ export function renderRules(rules, moderation = null) {
     color: Number.isInteger(rules?.color) ? rules.color : 0x5865f2,
     fields,
   };
-}
-
-/** The same rules as plain text, for a log line or a preview that has to fit in a reply. */
-export function rulesAsText(rules, moderation = null) {
-  return renderRules(rules, moderation).fields.map((field) => `**${field.name}**\n${field.value}`).join("\n\n");
 }
