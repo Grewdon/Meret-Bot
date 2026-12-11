@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.js";
 import { readStats } from "./moderation.js";
 import { renderRules } from "./rules.js";
+import { buildPreviewMessage, fetchPreview, parseLink } from "./linkpost.js";
 
 const API = "https://discord.com/api/v10";
 const CONFIG_FILE = fileURLToPath(new URL("../config.json", import.meta.url));
@@ -97,6 +98,25 @@ export const COMMANDS = [
             ],
           },
           { type: 3, name: "word", description: "The word or phrase (not needed for list)", required: false },
+        ],
+      },
+      {
+        type: 1,
+        name: "post",
+        description: "Announce one X or Instagram post, for staff and moderators",
+        options: [
+          {
+            type: 3,
+            name: "link",
+            description: "The link to the X post or the Instagram post",
+            required: true,
+          },
+          {
+            type: 7,
+            name: "channel",
+            description: "Where to post it (default: the alerts channel)",
+            required: false,
+          },
         ],
       },
       {
@@ -208,6 +228,8 @@ export function createCommandHandler({
   log = () => {},
   warn = () => {},
   token,
+  brand = "",
+  defaultChannel = "",
 } = {}) {
   /** One ephemeral answer: text, an embed, or both. */
   async function reply(interaction, content = "", embed = null) {
@@ -226,6 +248,51 @@ export function createCommandHandler({
         body: JSON.stringify({ type: 4, data: { ...data, flags: 64 } }),
         signal: AbortSignal.timeout(15000),
       });
+      if (!response.ok) warn(`[commands] could not answer an interaction (HTTP ${response.status})`);
+    } catch (error) {
+      warn(`[commands] could not answer an interaction: ${error.message}`);
+    }
+  }
+
+  /**
+   * A reading link can take a few seconds, and an interaction must be answered within
+   * three. "Thinking…" holds that place, and the answer replaces it afterwards.
+   */
+  async function defer(interaction) {
+    try {
+      const response = await fetchImpl(
+        `${API}/interactions/${interaction.id}/${interaction.token}/callback`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "user-agent": userAgent },
+          body: JSON.stringify({ type: 5, data: { flags: 64 } }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      return response.ok;
+    } catch (error) {
+      warn(`[commands] could not hold the interaction open: ${error.message}`);
+      return false;
+    }
+  }
+
+  /** Replaces the deferred answer. Falls back to a normal reply when the token is unusable. */
+  async function finish(interaction, data) {
+    const applicationId = applicationIdFromToken(token);
+    if (!applicationId) {
+      await respond(interaction, data);
+      return;
+    }
+    try {
+      const response = await fetchImpl(
+        `${API}/webhooks/${applicationId}/${interaction.token}/messages/@original`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json", "user-agent": userAgent },
+          body: JSON.stringify({ content: data.content ?? "", embeds: data.embeds ?? [] }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
       if (!response.ok) warn(`[commands] could not answer an interaction (HTTP ${response.status})`);
     } catch (error) {
       warn(`[commands] could not answer an interaction: ${error.message}`);
@@ -336,6 +403,75 @@ export function createCommandHandler({
       `${action === "add" ? "Added" : "Removed"} "${word}". ${words.length} entr${words.length === 1 ? "y" : "ies"} ` +
         "on the blocklist now; this survives a restart.",
     );
+  }
+
+  /**
+   * Posts one hand-picked X or Instagram post, with the same look as the feed alerts.
+   * The link is read first, so the channel only ever gets the finished card.
+   */
+  async function handlePost(interaction, values) {
+    const link = String(values.link ?? "").trim();
+    const channel = String(values.channel ?? "").trim() || defaultChannel;
+
+    let parsed;
+    try {
+      parsed = parseLink(link);
+    } catch (error) {
+      await reply(interaction, error.message);
+      return;
+    }
+    if (!/^\d{5,25}$/.test(channel)) {
+      await reply(
+        interaction,
+        "Give me the channel: `/meret post link:<link> channel:<#channel>`.",
+      );
+      return;
+    }
+    if (!token) {
+      await reply(interaction, "I cannot post without a bot token.");
+      return;
+    }
+
+    const type = await channelTypeOf(interaction, channel);
+    if (type !== null && !POSTABLE_TYPES.has(type)) {
+      await reply(interaction, `I cannot post in <#${channel}>; pick a text channel.`);
+      return;
+    }
+
+    await defer(interaction);
+
+    let preview;
+    try {
+      preview = await fetchPreview(parsed, { fetchImpl });
+    } catch (error) {
+      await finish(interaction, {
+        content: `I could not read that link: ${error.message}`,
+      });
+      return;
+    }
+
+    try {
+      const response = await fetchImpl(`${API}/channels/${channel}/messages`, {
+        method: "POST",
+        headers: headersFor(token, userAgent),
+        body: JSON.stringify(buildPreviewMessage(preview, { brand })),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        throw new Error(`HTTP ${response.status}${detail ? `: ${detail.slice(0, 150)}` : ""}`);
+      }
+      const posted = await response.json().catch(() => null);
+      const guild = interaction?.guild_id ? `${interaction.guild_id}` : "@me";
+      log(`[commands] posted an ${preview.platform === "x" ? "X" : "Instagram"} link in ${channel}`);
+      await finish(interaction, {
+        content:
+          `Posted the ${preview.platform === "x" ? "X" : "Instagram"} post in <#${channel}>` +
+          (posted?.id ? `: https://discord.com/channels/${guild}/${channel}/${posted.id}` : "."),
+      });
+    } catch (error) {
+      await finish(interaction, { content: `I could not post it: ${error.message}` });
+    }
   }
 
   async function handleRules(interaction, values) {
@@ -481,14 +617,15 @@ export function createCommandHandler({
     const who = interaction?.member?.user?.username ?? interaction?.user?.username ?? "someone";
     log(`[commands] /meret ${name} from ${who}`);
 
-    // The blocklist and the published rules are moderator work; everything else that
-    // changes a setting stays with Administrators and Manage Server holders.
-    if (name === "word" || name === "rules") {
+    // The blocklist, the published rules and a manual announcement are moderator work;
+    // everything else that changes a setting stays with Administrators and Manage Server.
+    if (name === "word" || name === "rules" || name === "post") {
       if (!mayModerate(interaction)) {
         await reply(interaction, "Only moderators (Moderate Members) and Administrators can use this.");
         return;
       }
       if (name === "word") await handleWord(interaction, values);
+      else if (name === "post") await handlePost(interaction, values);
       else await handleRules(interaction, values);
       return;
     }
