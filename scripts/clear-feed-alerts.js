@@ -9,8 +9,9 @@
  *
  * Nothing is deleted without --yes, so a first run only lists what it found.
  *
- *   node scripts/clear-feed-alerts.js         # list what it found
- *   node scripts/clear-feed-alerts.js --yes   # delete it
+ *   node scripts/clear-feed-alerts.js                    # list what it found
+ *   node scripts/clear-feed-alerts.js --only "**X**"      # list only the alerts about X
+ *   node scripts/clear-feed-alerts.js --only "**X**" --yes  # delete those
  *
  * The bot needs Read Message History and Manage Messages in that channel.
  */
@@ -27,10 +28,11 @@ const TITLES = new Set(["Feeds are failing", "A feed is back"]);
 /** 100 messages a page, five pages: enough for any channel these alerts land in. */
 const PAGES = 5;
 
-const HELP = `Usage: node scripts/clear-feed-alerts.js [--yes]
+const HELP = `Usage: node scripts/clear-feed-alerts.js [--only <text>] [--yes]
 
-  --yes    delete the messages it found (without it, only list them)
-  --help   show this text
+  --only <text>  keep only the alerts whose text contains <text>, such as "**X**"
+  --yes          delete the messages it found (without it, only list them)
+  --help         show this text
 `;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -82,12 +84,15 @@ async function request(token, method, route, body = null) {
 }
 
 async function main() {
-  const args = new Set(process.argv.slice(2));
-  if (args.has("--help") || args.has("-h")) {
+  const args = process.argv.slice(2);
+  if (args.includes("--help") || args.includes("-h")) {
     console.log(HELP);
     return;
   }
-  const deleteThem = args.has("--yes");
+  const deleteThem = args.includes("--yes");
+  const onlyAt = args.indexOf("--only");
+  const only = onlyAt >= 0 ? String(args[onlyAt + 1] ?? "") : "";
+  if (onlyAt >= 0 && !only) throw new Error("--only needs the text to look for, such as \"**X**\"");
 
   const config = await loadConfig(path.join(ROOT, "config.json"));
   const channel = String(config.alerts?.channel ?? "").trim();
@@ -105,8 +110,12 @@ async function main() {
     if (!messages.length) break;
     for (const message of messages) {
       if (message.author?.id !== me.id) continue;
-      const titles = (message.embeds ?? []).map((embed) => String(embed.title ?? ""));
-      if (titles.some((title) => TITLES.has(title))) found.push(message);
+      const embed = (message.embeds ?? []).find((entry) =>
+        TITLES.has(String(entry.title ?? "")),
+      );
+      if (!embed) continue;
+      if (only && !String(embed.description ?? "").includes(only)) continue;
+      found.push(message);
     }
     const oldest = messages[messages.length - 1];
     before = oldest.id;
