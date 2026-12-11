@@ -158,6 +158,16 @@
       ]
     },
     {
+      "id": "x",
+      "kind": "social",
+      "name": "X",
+      "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml",
+      "mention": [
+        "<@&653323592364195859>"
+      ],
+      "alerts": false
+    },
+    {
       "id": "bluesky",
       "kind": "social",
       "name": "Bluesky",
