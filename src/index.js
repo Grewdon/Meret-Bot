@@ -392,6 +392,9 @@ async function main() {
   for (const source of sources) {
     const entry = state.sources[source.id] ?? {};
     const fails = entry.failures ?? 0;
+    // A source with "alerts": false still counts its failures above; they just never
+    // reach Discord. Its posts and its exit code are unchanged.
+    if (source.alerts === false) continue;
     if (fails >= config.alerts.after && !entry.alerted) {
       brokenSources.push({ source, fails, error: entry.lastError ?? "" });
       entry.alerted = true;
