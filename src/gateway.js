@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { USER_AGENT, humanDuration, log, truncate, warn } from "./util.js";
 import { loadConfig } from "./config.js";
 import { FloodTracker, checkMessage, isExempt } from "./moderation.js";
-import { createNsfwWatch, resolveApiKey } from "./nsfw.js";
+import { createNsfwWatch } from "./nsfw.js";
 import { STAFF_REFRESH_MS, createStaffWatch } from "./staff.js";
 import { createHeartbeat } from "./heartbeat.js";
 import { createRaidWatch } from "./raid.js";
@@ -55,6 +55,10 @@ let nsfw = null;
 let commands = null;
 let heartbeat = null;
 let overrides = {};
+// Read from config.json and the environment so /meret post can name the same brand and
+// the same default channel as the feed alerts.
+let brand = "";
+let announceChannel = "";
 
 /**
  * Where the bot token comes from: a file wins over the environment, because some hosts'
@@ -639,20 +643,17 @@ async function loadModeration() {
   }
   if (!config.moderation?.enabled) return;
   moderation = config.moderation;
+  brand = config.brand;
+  announceChannel = (process.env.DISCORD_CHANNEL_ID ?? "").trim();
   intents = GUILD_MESSAGES_INTENT | MESSAGE_CONTENT_INTENT;
   flood = new FloodTracker(moderation.spam);
   // Who runs the server is read from Discord rather than from config.json, so staff are
   // recognised by permission and stay exempt when roles or holders change.
   staff = createStaffWatch({ token, userAgent: USER_AGENT, log, warn });
   strikes = createStrikes({ resetHours: moderation.escalation.resetHours });
-  // Image checks cost one API credit each, so they stay off unless config.json asks for
-  // them; a missing key or a missing package only says so in the log.
-  nsfw = await createNsfwWatch({
-    settings: moderation.nsfw,
-    key: resolveApiKey(),
-    log,
-    warn,
-  });
+  // The image model runs here, so it stays off unless config.json asks for it; a missing
+  // package only says so in the log.
+  nsfw = await createNsfwWatch({ settings: moderation.nsfw, log, warn });
   raidWatch = moderation.raid.enabled
     ? createRaidWatch({
         members: moderation.raid.members,
@@ -771,6 +772,8 @@ async function main() {
       moderation,
       overrides,
       token,
+      brand,
+      defaultChannel: announceChannel,
       saveOverrides: (next) => saveOverrides(runtimePath, next),
       status: () => ({
         state: health.state,
