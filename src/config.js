@@ -269,6 +269,9 @@ export async function loadConfig(file) {
       maxPerRun,
       maxAgeDays,
       announceOnFirstRun: source.announceOnFirstRun === true,
+      // "alerts": false keeps this source posting but stops the failure and recovery
+      // messages about it, so a feed whose bridge answers 404 can stay watched quietly.
+      alerts: source.alerts !== false,
     };
   });
 
