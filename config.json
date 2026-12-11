@@ -99,7 +99,7 @@
       },
       {
         "name": "Use Channels as they are Intended",
-        "text": "Memes go in <#642856762545930260>. Alerts and rules stay in their own channels.",
+        "text": "Memes go in <#642856762545930260>.\nAlerts and rules stay in their own channels.",
         "notes": []
       },
       {
@@ -155,15 +155,6 @@
       "handle": "@Grewdon_GG21",
       "mention": [
         "<@&632713527257202691>"
-      ]
-    },
-    {
-      "id": "x",
-      "kind": "social",
-      "name": "X",
-      "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml",
-      "mention": [
-        "<@&653323592364195859>"
       ]
     },
     {
