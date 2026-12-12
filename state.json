@@ -4,7 +4,7 @@
     "twitch": {
       "seen": [],
       "checkedAt": "2026-12-04T08:20:21.684Z",
-      "failures": 3,
+      "failures": 4,
       "lastError": "Twitch token request failed (HTTP 403); check TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET",
       "alerted": true
     },
@@ -26,7 +26,7 @@
         "yt:video:MQB8tp6u1W8",
         "yt:video:dKJZK0EaN_8"
       ],
-      "checkedAt": "2026-12-11T17:54:03.982Z",
+      "checkedAt": "2026-12-12T09:18:04.884Z",
       "failures": 0,
       "lastError": null
     },
@@ -124,8 +124,8 @@
         "https://x.com/Grewdon_GG21/status/1554896358007459842"
       ],
       "checkedAt": "2026-12-11T17:54:07.134Z",
-      "failures": 0,
-      "lastError": null
+      "failures": 1,
+      "lastError": "HTTP 404 Not Found from https://fxtwitter.com/Grewdon_GG21/feed.xml"
     },
     "instagram": {
       "seen": [
@@ -137,7 +137,7 @@
       "seen": [
         "at://did:plc:4qit4ydsfrt6yajnzbdrdf2r/app.bsky.feed.post/3lev6cmlwpk2o"
       ],
-      "checkedAt": "2026-12-11T17:54:07.812Z",
+      "checkedAt": "2026-12-12T09:18:07.492Z",
       "failures": 0,
       "lastError": null
     }
