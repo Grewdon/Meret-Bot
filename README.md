@@ -71,6 +71,7 @@ anything, run the workflow with the **dry_run** input checked and read the log.
 | `maxPerRun` | all | Optional cap on items announced per check (max 10). |
 | `maxAgeDays` | all | Ignore items older than this many days instead of announcing them. Old posts found in a feed window are recorded as seen silently. Top-level default, overridable per source. |
 | `announceOnFirstRun` | all | `true` posts the newest existing item the first time a source is added. Off by default so the bot doesn't spam old posts. |
+| `alerts` | all | `false` keeps the source posting but stops the "Feeds are failing" and "A feed is back" messages about it. Use it for a feed that answers 404 and cannot be fixed. |
 
 Top-level `brand` is appended to each embed's footer; top-level `maxPerRun` is the
 default per-source cap.
