@@ -4,31 +4,32 @@
     "twitch": {
       "seen": [],
       "checkedAt": "2026-12-04T08:20:21.684Z",
-      "failures": 9,
-      "lastError": "Twitch token request failed (HTTP 403); check TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET",
-      "alerted": true
+      "failures": 0,
+      "lastError": null,
+      "alerted": false
     },
     "youtube": {
       "seen": [
-        "yt:video:Y8OwK-GDDRo",
-        "yt:video:Ys8R51J2Afw",
-        "yt:video:sWK1mRQPilg",
-        "yt:video:7918FCVxO6c",
-        "yt:video:oHKFSvXSAeU",
-        "yt:video:M4qOWv0Md8E",
-        "yt:video:ahovPFvsmW4",
-        "yt:video:KupTW4ODN4A",
-        "yt:video:zgYRbV_qgbg",
-        "yt:video:ZSit9HfhC_U",
-        "yt:video:CE0HNIJveaM",
-        "yt:video:2QiCVcDkLUI",
-        "yt:video:vhPIcvrxH4g",
-        "yt:video:MQB8tp6u1W8",
-        "yt:video:dKJZK0EaN_8"
+        "yt:video:Imq6CEC7Bts",
+        "yt:video:XUPoQ8AIRWE",
+        "yt:video:-oEaeUxzDoY",
+        "yt:video:drfihgvZj4k",
+        "yt:video:q7RKyPRDq7U",
+        "yt:video:2OmFOTomf4U",
+        "yt:video:0m73NSJf_Es",
+        "yt:video:95gEWOqzpqI",
+        "yt:video:ggcLitn6Ero",
+        "yt:video:ETSPDz3xpM8",
+        "yt:video:PaQsri7hWSA",
+        "yt:video:p6_wjq1HnVI",
+        "yt:video:iDsfV0b6ZOo",
+        "yt:video:PqHniRNtpQ4",
+        "yt:video:7uUeT_qcfzk"
       ],
-      "checkedAt": "2026-12-15T16:58:17.505Z",
+      "checkedAt": "2026-12-16T00:43:26.210Z",
       "failures": 0,
-      "lastError": null
+      "lastError": null,
+      "alerted": false
     },
     "x": {
       "seen": [
@@ -123,9 +124,9 @@
         "https://x.com/Grewdon_GG21/status/1555398210088079361",
         "https://x.com/Grewdon_GG21/status/1554896358007459842"
       ],
-      "checkedAt": "2026-12-11T17:54:07.134Z",
-      "failures": 6,
-      "lastError": "HTTP 500 Internal Server Error from https://fxtwitter.com/Grewdon_GG21/feed.xml"
+      "checkedAt": "2026-12-16T00:39:28.324Z",
+      "failures": 0,
+      "lastError": null
     },
     "instagram": {
       "seen": [
@@ -137,12 +138,12 @@
       "seen": [
         "at://did:plc:4qit4ydsfrt6yajnzbdrdf2r/app.bsky.feed.post/3lev6cmlwpk2o"
       ],
-      "checkedAt": "2026-12-15T16:58:21.175Z",
+      "checkedAt": "2026-12-16T00:39:29.218Z",
       "failures": 0,
       "lastError": null
     }
   },
   "channels": {
-    "Grewdon_GG21": "UCay8Dju11pGX6IMRg6jlyfg"
+    "Grewdon_GG21": "UCt0RYDj_oUbVWEbmNkXFxxQ"
   }
 }
