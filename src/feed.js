@@ -5,18 +5,36 @@ import { USER_AGENT, plainText, sleep, toIsoDate, truncate } from "./util.js";
 const ACCEPT_FEED =
   "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5";
 const ACCEPT_HTML = "text/html, application/xhtml+xml";
+const BROWSER_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+// Waits between attempts: three requests over about six seconds ride out a short
+// burst of 404/429/5xx from a feed server that is flaky, not down.
+const RETRY_DELAYS = [1500, 4000];
+
+function userAgentFor(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    // YouTube's feed server often answers server requests with a random 503; a
+    // browser user-agent gets a 200 more reliably.
+    if (host === "youtube.com" || host.endsWith(".youtube.com")) return BROWSER_USER_AGENT;
+  } catch {
+    // Not a URL we can parse: use the bot user-agent.
+  }
+  return USER_AGENT;
+}
 
 export async function fetchText(url, accept = ACCEPT_FEED) {
   const headers = {
-    "user-agent": USER_AGENT,
+    "user-agent": userAgentFor(url),
     accept,
     "accept-language": "en-US,en;q=0.8",
   };
 
-  // Public feed bridges occasionally answer a transient 404/429; one retry is
-  // enough to ride those out without hammering a service that is really down.
+  // Public feed bridges and YouTube occasionally answer a transient 404/429/503;
+  // retrying a few times rides those out without hammering a service that is really down.
+  const attempts = RETRY_DELAYS.length + 1;
   let lastError = `could not fetch ${url}`;
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       const response = await fetch(url, {
         headers,
@@ -26,12 +44,12 @@ export async function fetchText(url, accept = ACCEPT_FEED) {
       if (response.ok) return await response.text();
 
       lastError = `HTTP ${response.status} ${response.statusText} from ${url}`.trim();
-      if (attempt === 2 || response.status === 401 || response.status === 403) break;
+      if (attempt === attempts || response.status === 401 || response.status === 403) break;
     } catch (error) {
       lastError = `${error.message} (${url})`;
-      if (attempt === 2) break;
+      if (attempt === attempts) break;
     }
-    await sleep(1200);
+    await sleep(RETRY_DELAYS[attempt - 1]);
   }
   throw new Error(lastError);
 }
