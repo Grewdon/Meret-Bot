@@ -144,6 +144,7 @@
       "kind": "twitch",
       "name": "Twitch",
       "handle": "grewdon_gg21",
+      "channel": "938543159405850636",
       "mention": [
         "<@&632713087664914501>"
       ]
@@ -153,6 +154,7 @@
       "kind": "youtube",
       "name": "YouTube",
       "handle": "@Grewdon_GG21",
+      "channel": "938543159405850636",
       "mention": [
         "<@&632713527257202691>"
       ]
@@ -162,6 +164,7 @@
       "kind": "social",
       "name": "X",
       "url": "https://fxtwitter.com/Grewdon_GG21/feed.xml",
+      "channel": "938543159405850636",
       "mention": [
         "<@&653323592364195859>"
       ],
@@ -172,6 +175,7 @@
       "kind": "social",
       "name": "Bluesky",
       "url": "https://bsky.app/profile/grewdon.bsky.social/rss",
+      "channel": "938543159405850636",
       "mention": [
         "<@&1565240024323203112>"
       ]
