@@ -188,8 +188,11 @@ export async function resolveYoutubeChannelId(input) {
     : `https://www.youtube.com/${value.startsWith("@") ? "" : "@"}${value}`;
   const html = await fetchText(pageUrl, ACCEPT_HTML);
 
+  // The page also embeds other channels (recommended and featured videos), whose
+  // "channelId" can appear before this page's own. The canonical link and the
+  // externalId belong to the channel being looked up, so read those first.
   for (const pattern of [
-    /"channelId":"(UC[A-Za-z0-9_-]{22})"/,
+    /rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[A-Za-z0-9_-]{22})"/,
     /"externalId":"(UC[A-Za-z0-9_-]{22})"/,
     /channel\/(UC[A-Za-z0-9_-]{22})/,
   ]) {
