@@ -15,6 +15,9 @@ import { fileURLToPath } from "node:url";
 
 process.env.DISCORD_TOKEN_FILE ||= fileURLToPath(new URL("./meret-token", import.meta.url));
 process.env.TWITCH_CREDENTIALS_FILE ||= fileURLToPath(new URL("./meret-twitch", import.meta.url));
+// Keep the live state in its own ignored file. A panel deploy pulls the repository and
+// overwrites state.json, which would bring back old seen ids and channel caches.
+process.env.STATE ||= fileURLToPath(new URL("./meret-state.json", import.meta.url));
 
 // The presence, because this entry point also stands in for the settings a host like
 // Sillydev has no field for. Type 4 is a custom status: it shows the text as written, so
